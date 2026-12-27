@@ -1,0 +1,9 @@
+{
+  "name": "moress",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Moress V1 frontend preview",
+  "scripts": {
+    "dev": "npx --yes serve@14 ."
+  }
+}

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Moress</title>
+  <meta name="description" content="Messages that bring people closer.">
+  <meta name="theme-color" content="#170D29">
+  <link rel="icon" href="favicon.ico">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <script>
+    /* Apply saved appearance before the page paints, so there is no colour flash. */
+    (function () {
+      var p = {};
+      try { p = JSON.parse(localStorage.getItem('moress.prefs') || '{}'); } catch (e) {}
+      var d = document.documentElement.dataset;
+      d.mode = p.mode || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      d.theme = p.theme || 'violet';
+      d.font = p.font || 'system';
+    })();
+  </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="screens.css">
+</head>
+<body>
+  <noscript>Moress needs JavaScript turned on.</noscript>
+  <div id="app">
+    <div id="auth" hidden></div>
+    <div id="shell" hidden>
+      <nav class="dock glass" aria-label="Main">
+        <span class="glider" aria-hidden="true"></span>
+      </nav>
+      <main id="pane-list" class="pane"></main>
+      <section id="pane-detail" class="pane" aria-label="Conversation"></section>
+    </div>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

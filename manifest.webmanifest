@@ -1,0 +1,14 @@
+{
+  "name": "Moress",
+  "short_name": "Moress",
+  "description": "Messages that bring people closer.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#170D29",
+  "theme_color": "#32105E",
+  "icons": [
+    { "src": "/moress-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/moress-icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/moress-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

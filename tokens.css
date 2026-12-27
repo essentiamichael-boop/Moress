@@ -1,0 +1,73 @@
+/* ---------- Brand (never changes with the personal theme) ---------- */
+:root {
+  --deep-purple: #32105E;
+  --royal-violet: #7139C6;
+  --lavender: #C5A4F5;
+  --midnight: #170D29;
+  --white: #FFFFFF;
+
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px;
+  --space-4: 16px; --space-5: 24px; --space-6: 32px; --space-7: 48px;
+
+  --ease: cubic-bezier(.22, .8, .24, 1);
+  --fast: 160ms;
+  --msg-size: 16px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+html[data-font="serif"] { --font: ui-serif, Georgia, "Noto Serif", serif; }
+html[data-font="mono"]  { --font: ui-monospace, Menlo, "Roboto Mono", monospace; }
+
+/* ---------- Light ---------- */
+html[data-mode="light"] {
+  color-scheme: light;
+  --bg: #F4F0FB;
+  --bg-glow-a: rgba(197,164,245,.55);
+  --bg-glow-b: rgba(240,91,255,.13);
+  --surface: #FDFCFF;
+  --surface-2: #ECE5F8;
+  --text: #1C1030;
+  --muted: #5F5377;
+  --border: rgba(50,16,94,.12);
+  --brand-text: #5B25AE;
+  --glass: rgba(255,255,255,.62);
+  --glass-solid: #F9F7FE;
+  --glass-edge: rgba(255,255,255,.85);
+  --shadow: 0 10px 30px -12px rgba(50,16,94,.28);
+  --glide: rgba(113,57,198,.15);
+  --danger: #B3174B;
+  --success: #12704A;
+  --warning: #8A5300;
+}
+/* ---------- Dark ---------- */
+html[data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #120A21;
+  --bg-glow-a: rgba(113,57,198,.34);
+  --bg-glow-b: rgba(240,91,255,.10);
+  --surface: #1D1233;
+  --surface-2: #281A45;
+  --text: #F5F0FF;
+  --muted: #B4A8CC;
+  --border: rgba(197,164,245,.15);
+  --brand-text: #C5A4F5;
+  --glass: rgba(40,24,70,.58);
+  --glass-solid: #21153A;
+  --glass-edge: rgba(197,164,245,.20);
+  --shadow: 0 14px 34px -14px rgba(0,0,0,.65);
+  --glide: rgba(197,164,245,.18);
+  --danger: #FF8FB0;
+  --success: #6FD9AC;
+  --warning: #F4BE6A;
+}
+
+/* ---------- Personal gradient themes ----------
+   --g1 / --g2 : bubble and button gradient (white text stays readable on both)
+   --ink-*     : the same colour, tuned for read marks and small text        */
+html[data-theme="violet"] { --g1:#7A34D8; --g2:#4C1D9E; --ink-l:#6A2BC4; --ink-d:#CBA6FF; }
+html[data-theme="orchid"] { --g1:#B02AA8; --g2:#6B21B8; --ink-l:#9B218F; --ink-d:#F59BE8; }
+html[data-theme="indigo"] { --g1:#4A45D6; --g2:#1F4BA8; --ink-l:#3A36B8; --ink-d:#AEB4FF; }
+html[data-theme="lagoon"] { --g1:#0B7A78; --g2:#1D4F8C; --ink-l:#0A6B69; --ink-d:#72E0D8; }
+html[data-theme="rose"]   { --g1:#C22D62; --g2:#7A247F; --ink-l:#AD2455; --ink-d:#FF9DBC; }
+html[data-mode="light"] { --ink: var(--ink-l); }
+html[data-mode="dark"]  { --ink: var(--ink-d); }
+html { --grad: linear-gradient(140deg, var(--g1), var(--g2)); }
