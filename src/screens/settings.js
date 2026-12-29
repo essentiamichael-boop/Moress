@@ -2,6 +2,9 @@ import { getSupabaseClient } from "../lib/supabase.js";
 import { isInstalled, isIOS, pushOn, pushSupported, subscribe, unsubscribe } from "../lib/push.js";
 import { photoSheet } from "../media/photo.js";
 import { loadAvatars } from "../media/store.js";
+import { playSound, SOUNDS } from "../media/sounds.js";
+import { canInstall, install, onInstallChange } from "../lib/pwa.js";
+import { goOffline } from "../lib/status.js";
 import { isDark, prefs, setPref } from "../prefs.js";
 import { errorText, state } from "../state.js";
 import { $, $$, avatar, confirmSheet, esc, icon, toast } from "../ui/dom.js";
@@ -28,6 +31,10 @@ export const settingsView = () => `<section class="view" data-view="settings" ar
       <label class="switch"><span>Message notifications</span><input type="checkbox" role="switch" id="push"><i></i></label>
       <label class="switch"><span>Show message text</span><input type="checkbox" role="switch" id="preview"><i></i></label>
       <p class="hint" id="push-note"></p>
+      <p class="label">Sound</p>
+      <div class="sounds" role="group" aria-label="Notification sound">${Object.entries(SOUNDS).map(([key, s]) => `<button type="button" data-sound="${key}" aria-pressed="${(prefs.sound || "moress") === key}">${s.label}</button>`).join("")}</div>
+      <p class="hint">Plays while Moress is open. When it’s closed, your phone’s notification sound is used.</p>
+      <button type="button" class="btn ghost" id="install" hidden>Install Moress on this device</button>
     </div>
     <div class="card"><h2>Appearance</h2>
       ${segmented("mode", [["system", "Auto"], ["light", "Light"], ["dark", "Dark"]], prefs.mode)}
@@ -119,7 +126,19 @@ export function wireSettings() {
       $$("[data-accent]", view).forEach(b => b.setAttribute("aria-pressed", String(b === colour)));
     }
   });
-  view.addEventListener("click", event => { if (event.target.closest("[data-photo-edit]")) photoSheet(); });
+  view.addEventListener("click", event => {
+    if (event.target.closest("[data-photo-edit]")) photoSheet();
+    const sound = event.target.closest("[data-sound]")?.dataset.sound;
+    if (sound) {
+      setPref("sound", sound);
+      $$("[data-sound]", view).forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sound === sound)));
+      playSound(sound);
+    }
+  });
+  const button = $("#install");
+  const showInstall = () => { button.hidden = !canInstall(); };
+  onInstallChange(showInstall);
+  button.addEventListener("click", () => void install());
   $("#push").addEventListener("change", async e => {
     if (e.target.checked) return enablePush();
     setPref("push", false);
@@ -159,6 +178,7 @@ export async function signOut() {
   const ok = await confirmSheet({ title: "Sign out?", body: "You’ll need your email and password to get back in.", action: "Sign out" });
   if (!ok) return;
   // Stop this device receiving this account's notifications.
+  await goOffline();
   await unsubscribe().catch(error => console.warn("Unsubscribe failed", error));
   const { error } = await getSupabaseClient().auth.signOut();
   if (error) toast(errorText(error, "Couldn’t sign out."));

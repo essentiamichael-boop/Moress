@@ -1,6 +1,8 @@
 import { listConversationMessages, markConversationRead, MESSAGE_BODY_MAX_LENGTH, sendConversationMessage, subscribeToConversationMessages } from "../lib/messaging.js";
 import { getSupabaseClient } from "../lib/supabase.js";
 import { clearNotifications } from "../lib/push.js";
+import { warmSender, watchReceipts } from "../lib/status.js";
+import { playSound } from "../media/sounds.js";
 import { attachmentMarkup, stopAudio, wireAttachment } from "../media/bubbles.js";
 import { attachSheet, cancelRecording, startRecording } from "../media/compose.js";
 import { loadAttachments, sendAttachment } from "../media/files.js";
@@ -18,6 +20,25 @@ const pane = () => $(".thread");
 const area = () => $(".messages");
 const nearBottom = () => { const a = area(); return !a || a.scrollHeight - a.scrollTop - a.clientHeight < 120; };
 const toBottom = (smooth = false) => area()?.scrollTo({ top: area().scrollHeight, behavior: smooth ? "smooth" : "instant" });
+// The other person's "delivered up to" and "read up to" times for the open chat.
+let receipt = {};
+let stopReceipts = null;
+function tickState(m) {
+  const sent = Date.parse(m.created_at);
+  if (Date.parse(receipt.read_at) >= sent) return "read";
+  if (Date.parse(receipt.delivered_at) >= sent) return "delivered";
+  return "sent";
+}
+const TICK_LABEL = { sent: "Sent", delivered: "Delivered", read: "Read" };
+function paintTick(node, m) {
+  const mark = node.querySelector(".mark.tick");
+  if (!mark) return;
+  const value = tickState(m);
+  if (mark.dataset.state === value) return;
+  if (mark.dataset.state) animate(mark, [{ transform: "scale(1.6)" }, { transform: "none" }], { easing: EASE_SPRING });
+  mark.dataset.state = value;
+  mark.setAttribute("aria-label", TICK_LABEL[value]);
+}
 const current = () => state.conversations.find(c => c.conversation_id === state.openId);
 const keyOf = m => m.key || m.message_id;
 
@@ -54,6 +75,11 @@ export function openThread(conversationId) {
   renderChats();
   void load(conversationId);
   void clearNotifications(conversationId);
+  stopReceipts = watchReceipts(conversationId, state.user.id, row => {
+    receipt = row;
+    if (state.openId === conversationId) renderMessages();
+  });
+  warmSender();
   return true;
 }
 
@@ -66,6 +92,9 @@ export function leaveThread() {
 export function closeChannel() {
   cancelRecording();
   stopAudio();
+  stopReceipts?.();
+  stopReceipts = null;
+  receipt = {};
   const channel = state.channel;
   state.channel = null;
   if (channel) void getSupabaseClient().removeChannel(channel).catch(error => console.warn("Channel removal failed", error));
@@ -155,6 +184,7 @@ async function receive(message, conversationId) {
   const stick = nearBottom();
   merge(conversationId, [message]);
   renderMessages({ animateNew: true });
+  if (message.sender_id !== state.user.id && document.visibilityState === "visible") playSound();
   if (stick) toBottom(true);
   loadAttachments(state.messages[conversationId]).then(changed => {
     if (!changed || state.openId !== conversationId) return;
@@ -173,7 +203,7 @@ const signature = m => `${m.status || ""}|${m.body}|${m.attachment ? 1 : 0}`;
 function bubble(m) {
   const mine = m.sender_id === state.user.id;
   const mark = !mine ? "" : m.status === "sending" ? `<span class="mark" aria-label="Sending">${icon("clock", 12)}</span>`
-    : m.status === "failed" ? "" : `<span class="mark sent" aria-label="Sent"></span>`;
+    : m.status === "failed" ? "" : `<span class="mark tick" role="img"><i></i><i></i></span>`;
   const node = html(`<div class="msg ${mine ? "mine" : "theirs"}" data-key="${esc(keyOf(m))}">
     <div class="bubble ${m.attachment ? `has-${m.attachment.kind}` : ""}">${m.attachment ? attachmentMarkup(m.attachment) : `<span class="text">${esc(m.body)}</span>`}<span class="meta"><time>${esc(shortTime(m.created_at, false))}</time>${mark}</span></div>
     ${m.status === "failed" ? `<button class="retry" data-action="retry" data-id="${esc(keyOf(m))}">Not sent. Tap to try again</button>` : ""}
@@ -212,6 +242,7 @@ function renderMessages({ animateNew = false } = {}) {
       node = next;
     }
     node.classList.toggle("grouped", previous?.sender_id === m.sender_id);
+    paintTick(node, m);
     previous = m;
     output.push(node);
   }
@@ -290,7 +321,7 @@ function wire() {
   const input = $("textarea", form);
   input.value = state.drafts[state.openId] || "";
   resize(input);
-  input.addEventListener("input", () => { state.drafts[state.openId] = input.value; resize(input); });
+  input.addEventListener("input", () => { state.drafts[state.openId] = input.value; resize(input); warmSender(); });
   input.addEventListener("keydown", e => {
     // On touch keyboards Enter makes a new line; the button sends.
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); send(); }

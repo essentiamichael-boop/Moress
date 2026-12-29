@@ -1,9 +1,10 @@
 import { listMyConversations } from "../lib/messaging.js";
 import { loadAvatars } from "../media/store.js";
+import { paintOnline, refreshOnline } from "../lib/status.js";
 import { getSupabaseClient } from "../lib/supabase.js";
 import { isConversationVisible, isMessageVisible } from "../prefs.js";
 import { errorText, state } from "../state.js";
-import { $, avatar, esc, html, icon, shortTime } from "../ui/dom.js";
+import { $, avatar, esc, html, icon } from "../ui/dom.js";
 import { animate, EASE_SPRING, flip, stagger } from "../ui/motion.js";
 
 export const chatsView = () => `<section class="view" data-view="chats" aria-label="Chats">
@@ -20,6 +21,7 @@ export const chatsView = () => `<section class="view" data-view="chats" aria-lab
 export async function refreshConversations() {
   const userId = state.user?.id;
   if (!userId) return;
+  const first = !state.loaded;
   try {
     const rows = await listMyConversations(getSupabaseClient());
     if (state.user?.id !== userId) return;
@@ -32,6 +34,7 @@ export async function refreshConversations() {
   }
   state.loaded = true;
   renderChats();
+  if (first) void refreshOnline();
 }
 
 export function renderChats() {
@@ -68,7 +71,7 @@ export function renderChats() {
       const next = html(`<button class="row" data-action="open-chat" data-id="${esc(c.conversation_id)}" data-key="${esc(c.conversation_id)}">
         ${avatar(c.display_name, "", c.other_user_id)}
         <span class="row-copy">
-          <span class="row-line"><strong>${esc(c.display_name)}</strong><time>${hasPreview ? esc(shortTime(c.last_message_at)) : ""}</time></span>
+          <span class="row-line"><strong>${esc(c.display_name)}</strong><span class="presence" role="img" aria-label="Offline" data-user="${esc(c.other_user_id)}"></span></span>
           <span class="row-line"><span class="preview">${hasPreview ? esc(c.last_message_body) : "Say hello"}</span>${unread ? `<b class="badge">${unread > 99 ? "99+" : Number(unread)}</b>` : ""}</span>
         </span></button>`);
       next.dataset.signature = signature;
@@ -79,6 +82,7 @@ export function renderChats() {
     });
     list.replaceChildren(...nodes);
   });
+  paintOnline();
   if (first) stagger(list.children);
 
   empty.innerHTML = rows.length ? ""

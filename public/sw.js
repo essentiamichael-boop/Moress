@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "moress-app-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}3`;
+const CACHE_NAME = `${CACHE_PREFIX}4`;
 const APP_SCOPE_URL = new URL(self.registration.scope);
 const APP_SHELL_URL = new URL("./", APP_SCOPE_URL);
 const STATIC_ASSET_PATTERN = /\.(?:css|js|png|svg|webmanifest|ico)$/i;
@@ -111,13 +111,23 @@ self.addEventListener("fetch", event => {
 // An iPhone home-screen app does not say "Safari" in its user agent, so look for WebKit.
 const isSafari = /applewebkit/i.test(navigator.userAgent) && !/chrome|chromium|crios|android|edg/i.test(navigator.userAgent);
 
+// Carries out a notification button on the server, using the token from the push.
+function act(data, op, text) {
+  if (!data.api || !data.token) return Promise.reject(new Error("Not available"));
+  return fetch(data.api, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: data.token, op, text }) })
+    .then(response => { if (!response.ok) throw new Error(`Action failed: ${response.status}`); });
+}
+const openWindows = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });
+
 self.addEventListener("push", event => {
   event.waitUntil((async () => {
     let data = {};
     try { data = event.data.json(); } catch { /* show a plain notice */ }
-    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    // Tell the sender it arrived. This runs beside showing it, so nothing waits.
+    const delivered = act(data, "delivered").catch(() => {});
+    const windows = await openWindows();
     // While Moress is on screen its own banner is used. Safari requires a system notice every time.
-    if (!isSafari && windows.some(w => w.visibilityState === "visible" && w.focused)) return;
+    if (!isSafari && windows.some(w => w.visibilityState === "visible" && w.focused)) return delivered;
 
     const tag = data.conversationId || "moress";
     const earlier = await self.registration.getNotifications({ tag });
@@ -132,18 +142,38 @@ self.addEventListener("push", event => {
       renotify: true,
       timestamp: Date.now(),
       vibrate: [70, 50, 70],
-      actions: [{ action: "open", title: "Open chat" }],
-      data: { conversationId: data.conversationId, count, lines }
+      actions: data.token ? [
+        { action: "reply", type: "text", title: "Reply", placeholder: "Message" },
+        { action: "read", title: "Mark as read" }
+      ] : [],
+      data: { conversationId: data.conversationId, api: data.api, token: data.token, count, lines }
     });
+    await delivered;
   })());
 });
 
 self.addEventListener("notificationclick", event => {
   event.notification.close();
-  const id = event.notification.data?.conversationId;
+  const data = event.notification.data || {};
+  const id = data.conversationId;
+  const text = (event.reply || "").trim();
   event.waitUntil((async () => {
-    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const open = windows.find(w => w.url.startsWith(APP_SCOPE_URL.href));
+    if (event.action === "read" || (event.action === "reply" && text)) {
+      try {
+        await act(data, event.action, text || undefined);
+        (await openWindows()).forEach(w => w.postMessage({ type: "refresh" }));
+      } catch {
+        await self.registration.showNotification(event.action === "reply" ? "Reply not sent" : "Couldn’t mark as read", {
+          body: text ? `“${text}” · Tap to open the chat` : "Tap to open the chat",
+          icon: new URL("brand/moress-icon-192.png", APP_SCOPE_URL).href,
+          tag: id,
+          data: { conversationId: id }
+        });
+      }
+      return;
+    }
+    // A tap, or a Reply button on a phone without a reply box, opens the chat.
+    const open = (await openWindows()).find(w => w.url.startsWith(APP_SCOPE_URL.href));
     if (open) {
       await open.focus();
       if (id) open.postMessage({ type: "open-chat", id });

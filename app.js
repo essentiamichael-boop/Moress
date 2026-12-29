@@ -4,6 +4,8 @@ import { getSupabaseClient } from "./src/lib/supabase.js";
 import { registerServiceWorker } from "./src/lib/pwa.js";
 import { isInstalled, isIOS, pushOn, pushSupported, subscribe, unsubscribe } from "./src/lib/push.js";
 import { loadAvatars, resetMedia } from "./src/media/store.js";
+import { markDelivered, startPresence, stopPresence } from "./src/lib/status.js";
+import { playSound } from "./src/media/sounds.js";
 import { dismissBanner, showBanner } from "./src/ui/banner.js";
 import { applyPrefs, loadLocal, prefs, setPref } from "./src/prefs.js";
 import { resetState, state } from "./src/state.js";
@@ -36,10 +38,17 @@ function watchInbox() {
   inbox = supabase.channel("inbox")
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, async ({ new: message }) => {
       if (!state.user || message.sender_id === state.user.id) return;
+      // Announce it straight away; the list catches up just after.
+      const known = state.conversations.find(c => c.conversation_id === message.conversation_id);
+      const announce = from => {
+        if (!from || message.conversation_id === state.openId || document.visibilityState !== "visible") return;
+        showBanner({ userId: from.other_user_id, name: from.display_name, body: message.body }, () => { setTab("chats"); openChat(from.conversation_id); });
+        playSound();
+      };
+      announce(known);
       await refreshConversations();
-      const from = state.conversations.find(c => c.conversation_id === message.conversation_id);
-      if (!from || message.conversation_id === state.openId || document.visibilityState !== "visible") return;
-      showBanner({ userId: from.other_user_id, name: from.display_name, body: message.body }, () => { setTab("chats"); openChat(from.conversation_id); });
+      markDelivered();
+      if (!known) announce(state.conversations.find(c => c.conversation_id === message.conversation_id));
     })
     .subscribe();
 }
@@ -60,6 +69,8 @@ function openWanted() {
   openChat(id);
 }
 navigator.serviceWorker?.addEventListener("message", async event => {
+  // A reply or "mark as read" was done from a notification.
+  if (event.data?.type === "refresh") return void tick(true);
   if (event.data?.type !== "open-chat") return;
   wanted = event.data.id;
   await refreshConversations();
@@ -172,6 +183,7 @@ document.addEventListener("click", event => {
 async function enter(user) {
   closeChannel();
   stopInbox();
+  stopPresence();
   resetMedia();
   resetState();
   state.user = user;
@@ -198,12 +210,15 @@ async function enter(user) {
   renderPushCard();
   openWanted();
   watchInbox();
+  markDelivered();
+  startPresence();
   if (pushOn()) subscribe().catch(error => console.warn("Notifications not refreshed", error));
 }
 
 function leave() {
   closeChannel();
   stopInbox();
+  stopPresence();
   resetMedia();
   // An expired session must not keep receiving notifications here.
   void unsubscribe({ tellServer: false }).catch(() => {});
@@ -259,6 +274,7 @@ async function tick(full = false) {
   ticking = true;
   try {
     await Promise.all([refreshConversations(), refreshPeople()]);
+    markDelivered();
     if (full) await syncThread();
   } finally { ticking = false; }
 }

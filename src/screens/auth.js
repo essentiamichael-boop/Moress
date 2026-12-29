@@ -1,5 +1,5 @@
 import { getSupabaseClient } from "../lib/supabase.js";
-import { $, $$, esc, html, icon, LOGO, sheet } from "../ui/dom.js";
+import { $, $$, esc, html, icon, LOGO, sheet, toast } from "../ui/dom.js";
 import { animate, EASE_SPRING, stagger } from "../ui/motion.js";
 
 const redirectUrl = () => {
@@ -14,7 +14,77 @@ const slides = [
   { title: "Make it yours", copy: "Pick a colour, a light or dark look and a text size that suits you.", art: `<span class="swatches"><i></i><i></i><i></i><i></i><i></i></span><span class="demo out">This one’s nice</span>` }
 ];
 
+// ---------- waiting for the verification email ----------
+const LINK_MS = 5 * 60 * 1000;
+const RESEND_WAIT_MS = 60 * 1000; // the server allows one email a minute per address
+const PENDING = "moress:verify";
+const pending = () => { try { return JSON.parse(localStorage.getItem(PENDING)); } catch { return null; } };
+const remember = value => {
+  try { value ? localStorage.setItem(PENDING, JSON.stringify(value)) : localStorage.removeItem(PENDING); }
+  catch { /* storage blocked */ }
+};
+
+function verify(root, email, sentAt) {
+  remember({ email, sentAt });
+  const screen = html(`<main class="gate auth"><div class="done">
+    <img src="${LOGO}" alt="" width="96" height="96"><h1>Check your email</h1>
+    <p class="soft">We sent a confirmation link to <strong>${esc(email)}</strong>. Open it, then sign in. Look in spam too.</p>
+    <div class="countdown" role="timer"><b></b><span></span></div>
+    <p class="form-error" role="alert" hidden></p>
+    <button type="button" class="btn ghost" data-resend><span>Resend email</span></button>
+    <button type="button" class="btn primary" data-signin>Go to sign in</button>
+    <button type="button" class="link" data-change>Use a different email</button></div></main>`);
+  root.replaceChildren(screen);
+  const resend = $("[data-resend]", screen);
+  const label = $("span", resend);
+  let timer;
+  const paint = () => {
+    if (!screen.isConnected) return clearInterval(timer);
+    const left = Math.max(0, sentAt + LINK_MS - Date.now());
+    const wait = Math.max(0, sentAt + RESEND_WAIT_MS - Date.now());
+    const seconds = Math.ceil(left / 1000);
+    $(".countdown", screen).classList.toggle("expired", !left);
+    $(".countdown b", screen).textContent = left ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "Expired";
+    $(".countdown span", screen).textContent = left ? "until the link expires" : "Resend to get a new link";
+    if (!resend.classList.contains("busy")) {
+      resend.disabled = wait > 0;
+      label.textContent = wait ? `Resend email in ${Math.ceil(wait / 1000)}s` : "Resend email";
+    }
+  };
+  paint();
+  timer = setInterval(paint, 500);
+  resend.addEventListener("click", () => void busy(resend, async () => {
+    try {
+      const { error } = await getSupabaseClient().auth.resend({ type: "signup", email, options: { emailRedirectTo: redirectUrl() } });
+      if (error) throw error;
+      sentAt = Date.now();
+      remember({ email, sentAt });
+      $(".form-error", screen).hidden = true;
+      toast("A new email is on its way.");
+    } catch (error) {
+      formError(screen, /rate limit|security purposes/i.test(error?.message) ? "Too many emails just now. Wait a while, then try again." : error?.message || "Couldn’t resend. Check your connection.");
+    }
+  }).then(paint));
+  $("[data-signin]", screen).addEventListener("click", () => form(root, "signin", email));
+  $("[data-change]", screen).addEventListener("click", () => { remember(null); form(root, "register"); });
+  stagger($(".done", screen).children, 60);
+}
+
 export function welcome(root) {
+  // A used or expired email link comes back with the reason in the address.
+  const problem = new URLSearchParams(location.hash.slice(1)).get("error_code");
+  const waiting = pending();
+  if (problem) {
+    history.replaceState(null, "", location.pathname + location.search);
+    if (waiting?.email) return verify(root, waiting.email, 0);
+    form(root, "signin");
+    return toast("That email link has expired. Sign in to get a new one.");
+  }
+  if (waiting?.email && Date.now() - waiting.sentAt < LINK_MS) return verify(root, waiting.email, waiting.sentAt);
+  intro(root);
+}
+
+function intro(root) {
   const screen = html(`<main class="gate welcome">
     <header class="brand"><img src="${LOGO}" alt="" width="36" height="36"><span>Moress</span></header>
     <div class="slides" tabindex="0" aria-label="About Moress">${slides.map(s => `<section class="slide"><div class="art" aria-hidden="true">${s.art}</div><h1>${s.title}</h1><p>${s.copy}</p></section>`).join("")}</div>
@@ -110,7 +180,7 @@ function form(root, mode, email = "") {
   stagger($("form", screen).children, 40);
   const formNode = $("form", screen);
   screen.addEventListener("click", e => {
-    if (e.target.closest("[data-back]")) return welcome(root);
+    if (e.target.closest("[data-back]")) return intro(root);
     const next = e.target.closest("[data-mode]")?.dataset.mode;
     if (next) form(root, next, $("#auth-email", screen).value);
   });
@@ -134,10 +204,16 @@ function form(root, mode, email = "") {
         } else if (register) {
           const { data: result, error } = await supabase.auth.signUp({ email: mail, password, options: { data: { display_name: displayName }, emailRedirectTo: redirectUrl() } });
           if (error) throw error;
-          if (!result.session) sent(root, "If this address can register, a verification email is on its way. Open the link, then sign in.");
+          if (!result.session) verify(root, mail, Date.now());
         } else {
           const { error } = await supabase.auth.signInWithPassword({ email: mail, password });
+          // Not confirmed yet: offer to send the email again.
+          if (error?.code === "email_not_confirmed" || /not confirmed/i.test(error?.message || "")) {
+            const last = pending();
+            return verify(root, mail, last?.email === mail ? last.sentAt : 0);
+          }
           if (error) throw error;
+          remember(null);
         }
         // A successful sign-in is picked up by the auth listener in app.js.
       } catch (error) {
