@@ -1,4 +1,7 @@
 import { getSupabaseClient } from "../lib/supabase.js";
+import { isInstalled, isIOS, pushOn, pushSupported, subscribe, unsubscribe } from "../lib/push.js";
+import { photoSheet } from "../media/photo.js";
+import { loadAvatars } from "../media/store.js";
 import { isDark, prefs, setPref } from "../prefs.js";
 import { errorText, state } from "../state.js";
 import { $, $$, avatar, confirmSheet, esc, icon, toast } from "../ui/dom.js";
@@ -21,6 +24,11 @@ export const settingsView = () => `<section class="view" data-view="settings" ar
       <label class="field"><span>Username</span><input name="username" maxlength="30" autocapitalize="none" autocomplete="off" placeholder="optional"></label>
       <button class="btn primary small">Save profile</button>
     </form>
+    <div class="card" id="notifications"><h2>Notifications</h2>
+      <label class="switch"><span>Message notifications</span><input type="checkbox" role="switch" id="push"><i></i></label>
+      <label class="switch"><span>Show message text</span><input type="checkbox" role="switch" id="preview"><i></i></label>
+      <p class="hint" id="push-note"></p>
+    </div>
     <div class="card"><h2>Appearance</h2>
       ${segmented("mode", [["system", "Auto"], ["light", "Light"], ["dark", "Dark"]], prefs.mode)}
       <p class="label">Colour</p><div class="colours">${["violet", "plum", "indigo", "ocean", "ember"].map(a => `<button type="button" data-accent="${a}" aria-label="${a}" aria-pressed="${prefs.accent === a}">${icon("tick", 18)}</button>`).join("")}</div>
@@ -37,16 +45,46 @@ export const settingsView = () => `<section class="view" data-view="settings" ar
   </div>
 </section>`;
 
+export function renderPush() {
+  const box = $("#push");
+  if (!box) return;
+  const needsInstall = isIOS() && !isInstalled();
+  box.checked = pushOn();
+  box.disabled = !pushSupported() || needsInstall;
+  $("#preview").checked = prefs.preview !== false;
+  $("#push-note").textContent = needsInstall ? "On iPhone, first tap Share, then Add to Home Screen, and open Moress from that icon."
+    : !pushSupported() ? "This browser doesn’t support notifications."
+    : Notification.permission === "denied" ? "Notifications are blocked. Allow them for this site in your browser or phone settings."
+    : "Alerts you about new messages, even when Moress is closed.";
+}
+
+// Must start from a tap, because the browser asks for permission here.
+export async function enablePush() {
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") return toast("Notifications weren’t allowed.");
+    setPref("push", true);
+    await subscribe();
+    toast("Notifications are on.");
+  } catch (error) {
+    setPref("push", false);
+    toast(errorText(error, "Couldn’t turn on notifications."));
+  } finally { renderPush(); }
+}
+
 export function renderAccount() {
   const form = $("#profile-form");
   if (!form) return;
   const name = state.profile?.display_name || "";
-  $(".me", form).innerHTML = `${avatar(name || "M", "large")}<span><strong>${esc(name || "Your profile")}</strong><small>${esc(state.user.email)}</small></span>`;
+  $(".me", form).innerHTML = `<button type="button" class="photo-edit" data-photo-edit aria-label="Change profile photo">${avatar(name || "M", "large", state.user.id)}<b>${icon("camera", 15)}</b></button><span><strong>${esc(name || "Your profile")}</strong><small>${esc(state.user.email)}</small></span>`;
   if (state.profile) {
     form.display_name.value = name;
     form.username.value = state.profile.username || "";
   }
-  form.querySelector("button").disabled = !state.profile;
+  form.querySelector('button.btn').disabled = !state.profile;
+  form.querySelector("[data-photo-edit]").disabled = !state.profile;
+  void loadAvatars([state.user.id]);
+  renderPush();
   const privacy = $('[data-name="online_status_visibility"]');
   selectSegment(privacy, state.settings?.online_status_visibility || "my_contacts");
   $("#receipts").checked = state.settings?.read_receipts_enabled ?? true;
@@ -81,6 +119,17 @@ export function wireSettings() {
       $$("[data-accent]", view).forEach(b => b.setAttribute("aria-pressed", String(b === colour)));
     }
   });
+  view.addEventListener("click", event => { if (event.target.closest("[data-photo-edit]")) photoSheet(); });
+  $("#push").addEventListener("change", async e => {
+    if (e.target.checked) return enablePush();
+    setPref("push", false);
+    await unsubscribe().catch(() => toast("Couldn’t turn notifications off. Try again."));
+    renderPush();
+  });
+  $("#preview").addEventListener("change", e => {
+    setPref("preview", e.target.checked);
+    if (pushOn()) subscribe().catch(error => toast(errorText(error)));
+  });
   $("#text-size").addEventListener("input", e => setPref("size", Number(e.target.value)));
   $("#receipts").addEventListener("change", e => void saveSetting("read_receipts_enabled", e.target.checked));
   $("#profile-form").addEventListener("submit", async event => {
@@ -109,6 +158,8 @@ export function flipTheme(button) {
 export async function signOut() {
   const ok = await confirmSheet({ title: "Sign out?", body: "You’ll need your email and password to get back in.", action: "Sign out" });
   if (!ok) return;
+  // Stop this device receiving this account's notifications.
+  await unsubscribe().catch(error => console.warn("Unsubscribe failed", error));
   const { error } = await getSupabaseClient().auth.signOut();
   if (error) toast(errorText(error, "Couldn’t sign out."));
 }

@@ -2,7 +2,10 @@
 // All server calls go through the same Supabase functions as before.
 import { getSupabaseClient } from "./src/lib/supabase.js";
 import { registerServiceWorker } from "./src/lib/pwa.js";
-import { applyPrefs, loadLocal } from "./src/prefs.js";
+import { isInstalled, isIOS, pushOn, pushSupported, subscribe, unsubscribe } from "./src/lib/push.js";
+import { loadAvatars, resetMedia } from "./src/media/store.js";
+import { dismissBanner, showBanner } from "./src/ui/banner.js";
+import { applyPrefs, loadLocal, prefs, setPref } from "./src/prefs.js";
 import { resetState, state } from "./src/state.js";
 import { $, $$, html, icon, LOGO, toast } from "./src/ui/dom.js";
 import { animate, EASE_SPRING, stagger } from "./src/ui/motion.js";
@@ -10,11 +13,58 @@ import { resetPasswordSheet, welcome } from "./src/screens/auth.js";
 import { chatsView, refreshConversations, renderChats } from "./src/screens/chats.js";
 import { closeChannel, emptyThread, leaveThread, openThread, syncThread, threadAction } from "./src/screens/thread.js";
 import { peopleAction, peopleView, refreshPeople, wirePeople } from "./src/screens/people.js";
-import { flipTheme, renderAccount, settingsView, signOut, wireSettings } from "./src/screens/settings.js";
+import { enablePush, flipTheme, renderAccount, settingsView, signOut, wireSettings } from "./src/screens/settings.js";
 
 const root = $("#app");
 const TABS = [["chats", "Chats", "chat"], ["people", "People", "people"], ["settings", "Settings", "settings"]];
 const phone = () => matchMedia("(max-width: 799px)").matches;
+
+// A gentle, one-time offer to turn notifications on.
+function renderPushCard() {
+  const card = $(".push-card");
+  if (!card) return;
+  const show = !prefs.pushAsked && pushSupported() && Notification.permission === "default" && !(isIOS() && !isInstalled());
+  card.hidden = !show;
+  card.innerHTML = show ? `<span class="push-icon">${icon("bell")}</span><span class="row-copy"><strong>Don’t miss a message</strong><small>Turn on notifications</small></span>
+    <button class="btn ghost small" data-action="push-later">Not now</button><button class="btn primary small" data-action="push-on">Turn on</button>` : "";
+}
+
+// Messages for chats that aren't open drop in as a banner and update the list.
+let inbox = null;
+function watchInbox() {
+  const supabase = getSupabaseClient();
+  inbox = supabase.channel("inbox")
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, async ({ new: message }) => {
+      if (!state.user || message.sender_id === state.user.id) return;
+      await refreshConversations();
+      const from = state.conversations.find(c => c.conversation_id === message.conversation_id);
+      if (!from || message.conversation_id === state.openId || document.visibilityState !== "visible") return;
+      showBanner({ userId: from.other_user_id, name: from.display_name, body: message.body }, () => { setTab("chats"); openChat(from.conversation_id); });
+    })
+    .subscribe();
+}
+function stopInbox() {
+  if (inbox) void getSupabaseClient().removeChannel(inbox).catch(() => {});
+  inbox = null;
+  dismissBanner();
+}
+
+// A tapped notification says which chat to open.
+let wanted = new URLSearchParams(location.hash.slice(1)).get("chat") || "";
+function openWanted() {
+  if (!wanted || !state.user || !state.conversations.some(c => c.conversation_id === wanted)) return;
+  const id = wanted;
+  wanted = "";
+  $$("dialog").forEach(d => { d.close(); d.remove(); });
+  setTab("chats");
+  openChat(id);
+}
+navigator.serviceWorker?.addEventListener("message", async event => {
+  if (event.data?.type !== "open-chat") return;
+  wanted = event.data.id;
+  await refreshConversations();
+  openWanted();
+});
 
 function buildShell() {
   root.replaceChildren(html(`<div class="shell">
@@ -111,6 +161,8 @@ document.addEventListener("click", event => {
   else if (action === "open-chat") openChat(button.dataset.id);
   else if (action === "close-chat") closeChat();
   else if (action === "retry-list") void refreshConversations();
+  else if (action === "push-on") void enablePush().then(() => { setPref("pushAsked", true); renderPushCard(); });
+  else if (action === "push-later") { setPref("pushAsked", true); renderPushCard(); }
   else if (action === "flip-theme") flipTheme(button);
   else if (action === "sign-out") void signOut();
   else if (["respond", "send-request", "remove-phone", "message-person"].includes(action)) void peopleAction(action, button, id => { setTab("chats"); openChat(id); });
@@ -119,10 +171,12 @@ document.addEventListener("click", event => {
 
 async function enter(user) {
   closeChannel();
+  stopInbox();
+  resetMedia();
   resetState();
   state.user = user;
   loadLocal(user.id);
-  if (history.state?.moress) history.replaceState(null, "");
+  if (history.state?.moress || location.hash.startsWith("#chat=")) history.replaceState(null, "", location.pathname + location.search);
   buildShell();
   const supabase = getSupabaseClient();
   try {
@@ -139,10 +193,20 @@ async function enter(user) {
     toast("Couldn’t load your profile.");
   }
   await Promise.all([refreshConversations(), refreshPeople()]);
+  if (state.user?.id !== user.id) return;
+  void loadAvatars([user.id]);
+  renderPushCard();
+  openWanted();
+  watchInbox();
+  if (pushOn()) subscribe().catch(error => console.warn("Notifications not refreshed", error));
 }
 
 function leave() {
   closeChannel();
+  stopInbox();
+  resetMedia();
+  // An expired session must not keep receiving notifications here.
+  void unsubscribe({ tellServer: false }).catch(() => {});
   resetState();
   $$("dialog").forEach(d => d.remove());
   document.title = "Moress";

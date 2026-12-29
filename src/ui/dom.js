@@ -29,15 +29,26 @@ const paths = {
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   tick: '<path d="m5 12.500 4.500 4.500L19 7.500"/>',
+  play: '<path d="M8 5.5v13l11-6.5Z" fill="currentColor"/>',
+  pause: '<path d="M8.500 5.500v13M15.500 5.500v13"/>',
+  stop: '<rect x="6.500" y="6.500" width="11" height="11" rx="2.500" fill="currentColor"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>',
+  clip: '<path d="m20 11.500-7.800 7.800a5 5 0 0 1-7-7l8.200-8.200a3.300 3.300 0 0 1 4.700 4.700l-8.200 8.200a1.700 1.700 0 0 1-2.400-2.400L15 7.200"/>',
+  image: '<rect x="3.500" y="4.500" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.500"/><path d="m4 18 5.500-5 4 3.500 3-2.500 4 3.500"/>',
+  file: '<path d="M7 3.500h7l4.500 4.500v12a1 1 0 0 1-1 1H7a1.500 1.500 0 0 1-1.500-1.500V5A1.500 1.500 0 0 1 7 3.500ZM14 3.500V8h4.500M8.500 13h7M8.500 16.500h5"/>',
+  trash: '<path d="M5 7h14M9.500 7V4.500h5V7M7 7l1 13h8l1-13"/>',
+  download: '<path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/>',
+  camera: '<path d="M4 8.500h3l1.500-2.500h7L17 8.500h3v11H4Z"/><circle cx="12" cy="13.500" r="3.300"/>',
+  bell: '<path d="M6 10a6 6 0 0 1 12 0c0 4 1.500 5.500 2 6.500H4c.5-1 2-2.500 2-6.500ZM10 20a2.200 2.200 0 0 0 4 0"/>',
   clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>'
 };
 export const icon = (name, size = 22) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name === "more" ? 3 : 1.8}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
 
-export function avatar(name = "", extra = "") {
+export function avatar(name = "", extra = "", userId = "") {
   const initials = name.trim().split(/\s+/).slice(0, 2).map(p => [...p][0] || "").join("").toUpperCase() || "M";
   const tone = [...name].reduce((sum, c) => sum + c.codePointAt(0), 0) % 6;
-  return `<span class="avatar tone-${tone} ${extra}" aria-hidden="true">${esc(initials)}</span>`;
+  return `<span class="avatar tone-${tone} ${extra}"${userId ? ` data-user="${esc(userId)}"` : ""} aria-hidden="true">${esc(initials)}</span>`;
 }
 
 export function shortTime(value, withDay = true) {

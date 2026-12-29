@@ -1,12 +1,13 @@
 const CACHE_PREFIX = "moress-app-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}2`;
+const CACHE_NAME = `${CACHE_PREFIX}3`;
 const APP_SCOPE_URL = new URL(self.registration.scope);
 const APP_SHELL_URL = new URL("./", APP_SCOPE_URL);
 const STATIC_ASSET_PATTERN = /\.(?:css|js|png|svg|webmanifest|ico)$/i;
 const EXTRA_ASSET_PATHS = [
   "brand/moress-chat-bubble-compact.svg",
   "icons/moress-192.png",
-  "icons/moress-512.png"
+  "icons/moress-512.png",
+  "brand/moress-badge.png"
 ];
 
 function isAppStaticAsset(url) {
@@ -102,6 +103,52 @@ self.addEventListener("fetch", event => {
       if (cachedAsset) return cachedAsset;
       console.warn(`Moress asset is unavailable offline: ${requestUrl.pathname}`, error);
       return new Response("This Moress asset is not available offline.", { status: 503 });
+    }
+  })());
+});
+
+// ---------- Push notifications ----------
+// An iPhone home-screen app does not say "Safari" in its user agent, so look for WebKit.
+const isSafari = /applewebkit/i.test(navigator.userAgent) && !/chrome|chromium|crios|android|edg/i.test(navigator.userAgent);
+
+self.addEventListener("push", event => {
+  event.waitUntil((async () => {
+    let data = {};
+    try { data = event.data.json(); } catch { /* show a plain notice */ }
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    // While Moress is on screen its own banner is used. Safari requires a system notice every time.
+    if (!isSafari && windows.some(w => w.visibilityState === "visible" && w.focused)) return;
+
+    const tag = data.conversationId || "moress";
+    const earlier = await self.registration.getNotifications({ tag });
+    const count = (earlier[0]?.data?.count || 0) + 1;
+    const lines = [...(earlier[0]?.data?.lines || []), data.body || "New message"].slice(-4);
+    const name = data.title || "Moress";
+    await self.registration.showNotification(count > 1 ? `${name} · ${count} new` : name, {
+      body: lines.join("\n"),
+      icon: data.icon || new URL("brand/moress-icon-192.png", APP_SCOPE_URL).href,
+      badge: new URL("brand/moress-badge.png", APP_SCOPE_URL).href,
+      tag,
+      renotify: true,
+      timestamp: Date.now(),
+      vibrate: [70, 50, 70],
+      actions: [{ action: "open", title: "Open chat" }],
+      data: { conversationId: data.conversationId, count, lines }
+    });
+  })());
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const id = event.notification.data?.conversationId;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const open = windows.find(w => w.url.startsWith(APP_SCOPE_URL.href));
+    if (open) {
+      await open.focus();
+      if (id) open.postMessage({ type: "open-chat", id });
+    } else {
+      await self.clients.openWindow(id ? `${APP_SCOPE_URL.href}#chat=${id}` : APP_SCOPE_URL.href);
     }
   })());
 });

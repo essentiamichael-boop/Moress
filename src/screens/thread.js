@@ -1,5 +1,9 @@
 import { listConversationMessages, markConversationRead, MESSAGE_BODY_MAX_LENGTH, sendConversationMessage, subscribeToConversationMessages } from "../lib/messaging.js";
 import { getSupabaseClient } from "../lib/supabase.js";
+import { clearNotifications } from "../lib/push.js";
+import { attachmentMarkup, stopAudio, wireAttachment } from "../media/bubbles.js";
+import { attachSheet, cancelRecording, startRecording } from "../media/compose.js";
+import { loadAttachments, sendAttachment } from "../media/files.js";
 import { clearChat, hideConversation, isMessageVisible } from "../prefs.js";
 import { errorText, state } from "../state.js";
 import { $, $$, avatar, confirmSheet, dayLabel, esc, html, icon, LOGO, sheet, shortTime, toast } from "../ui/dom.js";
@@ -31,7 +35,7 @@ export function openThread(conversationId) {
   pane().innerHTML = `
     <header class="thread-head">
       <button class="icon-btn back" data-action="close-chat" aria-label="Back to chats">${icon("back")}</button>
-      <button class="who" data-action="contact-info">${avatar(name, "small")}<span><strong>${esc(name)}</strong><small>${conversation.username ? `@${esc(conversation.username)}` : "Tap for details"}</small></span></button>
+      <button class="who" data-action="contact-info">${avatar(name, "small", conversation.other_user_id)}<span><strong>${esc(name)}</strong><small>${conversation.username ? `@${esc(conversation.username)}` : "Tap for details"}</small></span></button>
       <button class="icon-btn" data-action="search-thread" aria-label="Search this chat">${icon("search")}</button>
       <button class="icon-btn" data-action="chat-menu" aria-label="Chat options">${icon("more")}</button>
     </header>
@@ -41,13 +45,15 @@ export function openThread(conversationId) {
     <button class="jump" data-action="jump" aria-label="Go to newest message">${icon("down", 20)}</button>
     <form class="composer" novalidate>
       <button type="button" class="icon-btn" data-action="emoji" aria-label="Add emoji">${icon("smile")}</button>
+      <button type="button" class="icon-btn" data-action="attach" aria-label="Attach a photo or document">${icon("clip")}</button>
       <textarea rows="1" maxlength="${MESSAGE_BODY_MAX_LENGTH}" placeholder="Message" aria-label="Message"></textarea>
-      <button class="send" type="submit" aria-label="Send" disabled>${icon("send")}</button>
+      <button class="send mic" type="submit" aria-label="Record a voice message"><span class="i-send">${icon("send")}</span><span class="i-mic">${icon("mic")}</span></button>
     </form>`;
   wire();
   renderMessages();
   renderChats();
   void load(conversationId);
+  void clearNotifications(conversationId);
   return true;
 }
 
@@ -58,6 +64,8 @@ export function leaveThread() {
 }
 
 export function closeChannel() {
+  cancelRecording();
+  stopAudio();
   const channel = state.channel;
   state.channel = null;
   if (channel) void getSupabaseClient().removeChannel(channel).catch(error => console.warn("Channel removal failed", error));
@@ -76,7 +84,9 @@ function merge(conversationId, incoming) {
     const existing = list.find(m => m.message_id === message.message_id)
       // Our own message can arrive over Realtime before the send call returns.
       || (message.sender_id === state.user.id && list.find(m => m.status === "sending" && m.body === message.body
-        && Math.abs(Date.parse(message.created_at) - Date.parse(m.created_at)) < 120000));
+        && !m.blob && Math.abs(Date.parse(message.created_at) - Date.parse(m.created_at)) < 120000));
+    // Our own photo, file or voice note is still being confirmed; deliver() adds it.
+    if (!existing && message.sender_id === state.user.id && list.some(m => m.status === "sending" && m.blob && m.body === message.body)) continue;
     if (existing) Object.assign(existing, message, { status: "" });
     else list.push({ ...message });
   }
@@ -89,6 +99,7 @@ async function fetchMessages(conversationId, cursor = null) {
   const rows = await listConversationMessages(getSupabaseClient(), conversationId, cursor);
   if (state.user?.id !== userId) return [];
   merge(conversationId, rows);
+  await loadAttachments(state.messages[conversationId]).catch(error => console.warn("Attachments not loaded", error));
   if (cursor || state.hasMore[conversationId] === undefined) state.hasMore[conversationId] = rows.length === 50;
   return rows;
 }
@@ -145,21 +156,30 @@ async function receive(message, conversationId) {
   merge(conversationId, [message]);
   renderMessages({ animateNew: true });
   if (stick) toBottom(true);
+  loadAttachments(state.messages[conversationId]).then(changed => {
+    if (!changed || state.openId !== conversationId) return;
+    const follow = nearBottom();
+    renderMessages();
+    if (follow) toBottom();
+  }).catch(error => console.warn("Attachment not loaded", error));
   try {
     if (message.sender_id !== state.user?.id) await markRead(conversationId);
     else await refreshConversations();
   } catch (error) { banner(errorText(error)); }
 }
 
+const signature = m => `${m.status || ""}|${m.body}|${m.attachment ? 1 : 0}`;
+
 function bubble(m) {
   const mine = m.sender_id === state.user.id;
   const mark = !mine ? "" : m.status === "sending" ? `<span class="mark" aria-label="Sending">${icon("clock", 12)}</span>`
     : m.status === "failed" ? "" : `<span class="mark sent" aria-label="Sent"></span>`;
   const node = html(`<div class="msg ${mine ? "mine" : "theirs"}" data-key="${esc(keyOf(m))}">
-    <div class="bubble"><span class="text">${esc(m.body)}</span><span class="meta"><time>${esc(shortTime(m.created_at, false))}</time>${mark}</span></div>
+    <div class="bubble ${m.attachment ? `has-${m.attachment.kind}` : ""}">${m.attachment ? attachmentMarkup(m.attachment) : `<span class="text">${esc(m.body)}</span>`}<span class="meta"><time>${esc(shortTime(m.created_at, false))}</time>${mark}</span></div>
     ${m.status === "failed" ? `<button class="retry" data-action="retry" data-id="${esc(keyOf(m))}">Not sent. Tap to try again</button>` : ""}
   </div>`);
-  node.dataset.signature = `${m.status || ""}|${m.body}`;
+  node.dataset.signature = signature(m);
+  if (m.attachment) wireAttachment($(".bubble", node), m.attachment);
   return node;
 }
 
@@ -183,7 +203,7 @@ function renderMessages({ animateNew = false } = {}) {
     if (label !== day) { day = label; previous = null; output.push(html(`<div class="day"><span>${esc(label)}</span></div>`)); }
     const key = keyOf(m);
     let node = nodes.get(key);
-    if (!node || node.dataset.signature !== `${m.status || ""}|${m.body}`) {
+    if (!node || node.dataset.signature !== signature(m)) {
       const fresh = !node;
       const next = bubble(m);
       nodes.set(key, next);
@@ -202,7 +222,9 @@ function renderMessages({ animateNew = false } = {}) {
 async function deliver(message, conversationId) {
   const userId = state.user.id;
   try {
-    const saved = await sendConversationMessage(getSupabaseClient(), conversationId, message.body);
+    const saved = message.blob
+      ? await sendAttachment(userId, conversationId, message)
+      : await sendConversationMessage(getSupabaseClient(), conversationId, message.body);
     if (state.user?.id !== userId) return;
     const list = state.messages[conversationId];
     // Drop a second copy if Realtime already added the saved row.
@@ -220,32 +242,47 @@ async function deliver(message, conversationId) {
   await refreshConversations();
 }
 
-function send() {
-  const input = $(".composer textarea");
-  const body = input.value.trim();
-  if (!body) return;
-  const id = state.openId;
-  const origin = input.getBoundingClientRect();
+const LABELS = { image: () => "📷 Photo", voice: () => "🎤 Voice message", file: a => `📄 ${a.name}` };
+
+// Shows the bubble at once, flying out of the composer, then delivers it.
+function post(id, body, extra = {}) {
+  const origin = $(".composer").getBoundingClientRect();
   const key = `local-${crypto.randomUUID?.() || Date.now()}`;
-  const message = { key, message_id: key, sender_id: state.user.id, body, created_at: new Date().toISOString(), status: "sending" };
+  const message = { key, message_id: key, sender_id: state.user.id, body, created_at: new Date().toISOString(), status: "sending", ...extra };
   (state.messages[id] ||= []).push(message);
-  input.value = "";
-  state.drafts[id] = "";
-  resize(input);
   if (filter) { filter = ""; $(".thread-search").hidden = true; }
   renderMessages();
   toBottom();
   const node = nodes.get(key);
   if (node) flyFrom($(".bubble", node), origin);
-  animate($(".composer .send svg"), [{ transform: "translateY(0)", opacity: 1 }, { transform: "translateY(-150%)", opacity: 0, offset: .45 }, { transform: "translateY(150%)", opacity: 0, offset: .46 }, { transform: "none", opacity: 1 }], { duration: 420 });
-  input.focus();
   void deliver(message, id);
+}
+
+const sendMedia = id => (blob, attachment) => {
+  if (state.openId !== id) return;
+  post(id, LABELS[attachment.kind](attachment), { blob, attachment });
+};
+
+function send() {
+  const input = $(".composer textarea");
+  const id = state.openId;
+  const body = input.value.trim();
+  if (!body) return void startRecording($(".composer"), sendMedia(id));
+  input.value = "";
+  state.drafts[id] = "";
+  resize(input);
+  post(id, body);
+  animate($(".composer .i-send svg"), [{ transform: "translateY(0)", opacity: 1 }, { transform: "translateY(-150%)", opacity: 0, offset: .45 }, { transform: "translateY(150%)", opacity: 0, offset: .46 }, { transform: "none", opacity: 1 }], { duration: 420 });
+  input.focus();
 }
 
 function resize(input) {
   input.style.height = "auto";
   input.style.height = `${Math.min(input.scrollHeight, 132)}px`;
-  $(".composer .send").disabled = !input.value.trim();
+  const button = $(".composer > .send");
+  const empty = !input.value.trim();
+  button.classList.toggle("mic", empty);
+  button.setAttribute("aria-label", empty ? "Record a voice message" : "Send");
 }
 
 function wire() {
@@ -268,6 +305,7 @@ export async function threadAction(action, button, closeChat) {
   const id = state.openId;
   const conversation = current();
   if (action === "jump") toBottom(true);
+  if (action === "attach") attachSheet(sendMedia(id));
   if (action === "search-thread") {
     const bar = $(".thread-search");
     bar.hidden = !bar.hidden;
@@ -315,7 +353,7 @@ export async function threadAction(action, button, closeChat) {
     });
   }
   if (action === "contact-info" && conversation) {
-    sheet(`<div class="profile-peek">${avatar(conversation.display_name, "huge")}<h2>${esc(conversation.display_name)}</h2>${conversation.username ? `<p class="soft">@${esc(conversation.username)}</p>` : ""}</div><button class="btn ghost" data-close>Close</button>`, { label: conversation.display_name });
+    sheet(`<div class="profile-peek">${avatar(conversation.display_name, "huge", conversation.other_user_id)}<h2>${esc(conversation.display_name)}</h2>${conversation.username ? `<p class="soft">@${esc(conversation.username)}</p>` : ""}</div><button class="btn ghost" data-close>Close</button>`, { label: conversation.display_name });
   }
   if (action === "chat-menu") {
     const newest = () => state.messages[id]?.at(-1)?.created_at || conversation?.last_message_at;

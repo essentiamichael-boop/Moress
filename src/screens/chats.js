@@ -1,4 +1,5 @@
 import { listMyConversations } from "../lib/messaging.js";
+import { loadAvatars } from "../media/store.js";
 import { getSupabaseClient } from "../lib/supabase.js";
 import { isConversationVisible, isMessageVisible } from "../prefs.js";
 import { errorText, state } from "../state.js";
@@ -10,6 +11,7 @@ export const chatsView = () => `<section class="view" data-view="chats" aria-lab
   <div class="scroll">
     <label class="search">${icon("search", 18)}<input id="chat-search" type="search" placeholder="Search" aria-label="Search conversations"></label>
     <div class="quick" aria-label="Recent people"></div>
+    <div class="push-card" hidden></div>
     <div class="chat-list"></div>
     <div class="list-empty"></div>
   </div>
@@ -23,6 +25,7 @@ export async function refreshConversations() {
     if (state.user?.id !== userId) return;
     state.conversations = rows;
     state.listError = "";
+    void loadAvatars(rows.map(c => c.other_user_id));
   } catch (error) {
     if (state.user?.id !== userId) return;
     state.listError = errorText(error, "Couldn’t load your chats.");
@@ -50,7 +53,7 @@ export function renderChats() {
   if (quick.dataset.key !== quickKey) {
     quick.dataset.key = quickKey;
     quick.innerHTML = recent.length ? `<button data-action="new-chat"><span class="avatar add">${icon("plus")}</span><span>New</span></button>` +
-      recent.map(c => `<button data-action="open-chat" data-id="${esc(c.conversation_id)}">${avatar(c.display_name)}<span>${esc(c.display_name.split(" ")[0])}</span></button>`).join("") : "";
+      recent.map(c => `<button data-action="open-chat" data-id="${esc(c.conversation_id)}">${avatar(c.display_name, "", c.other_user_id)}<span>${esc(c.display_name.split(" ")[0])}</span></button>`).join("") : "";
   }
 
   const first = !list.children.length;
@@ -63,7 +66,7 @@ export function renderChats() {
       let node = existing.get(c.conversation_id);
       if (node?.dataset.signature === signature) return node;
       const next = html(`<button class="row" data-action="open-chat" data-id="${esc(c.conversation_id)}" data-key="${esc(c.conversation_id)}">
-        ${avatar(c.display_name)}
+        ${avatar(c.display_name, "", c.other_user_id)}
         <span class="row-copy">
           <span class="row-line"><strong>${esc(c.display_name)}</strong><time>${hasPreview ? esc(shortTime(c.last_message_at)) : ""}</time></span>
           <span class="row-line"><span class="preview">${hasPreview ? esc(c.last_message_body) : "Say hello"}</span>${unread ? `<b class="badge">${unread > 99 ? "99+" : Number(unread)}</b>` : ""}</span>

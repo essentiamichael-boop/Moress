@@ -1,5 +1,6 @@
 import { createOrGetDirectConversation } from "../lib/messaging.js";
 import { getSupabaseClient } from "../lib/supabase.js";
+import { loadAvatars } from "../media/store.js";
 import { unhideConversation } from "../prefs.js";
 import { errorText, state } from "../state.js";
 import { $, avatar, esc, html, icon, toast } from "../ui/dom.js";
@@ -41,6 +42,7 @@ export async function refreshPeople() {
     state.phone = phone;
     state.requests = requests.data || [];
     renderPeople();
+    void loadAvatars(state.requests.map(r => r.other_user_id));
   } catch (error) {
     const box = $(".requests");
     if (box && !box.children.length) box.innerHTML = `<p class="hint" role="alert">${esc(errorText(error))}</p>`;
@@ -55,7 +57,7 @@ function renderPeople() {
   const friends = state.requests.filter(r => r.status === "accepted");
   const waiting = state.requests.filter(r => r.direction === "outgoing" && r.status !== "accepted");
   setBadge("people", incoming.length);
-  const row = (r, side) => `<div class="person">${avatar(r.display_name)}<span class="row-copy"><strong>${esc(r.display_name)}</strong><small>${r.username ? `@${esc(r.username)}` : ""}</small></span><span class="actions">${side}</span></div>`;
+  const row = (r, side) => `<div class="person">${avatar(r.display_name, "", r.other_user_id)}<span class="row-copy"><strong>${esc(r.display_name)}</strong><small>${r.username ? `@${esc(r.username)}` : ""}</small></span><span class="actions">${side}</span></div>`;
   const group = (title, list, side) => list.length ? `<h2>${title}</h2>${list.map(r => row(r, side(r))).join("")}` : "";
   const markup =
     group("Requests for you", incoming, r => `<button class="btn ghost small" data-action="respond" data-id="${esc(r.request_id)}" data-accept="false">Decline</button><button class="btn primary small" data-action="respond" data-id="${esc(r.request_id)}" data-accept="true">Accept</button>`) +
