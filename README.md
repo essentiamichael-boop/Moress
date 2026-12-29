@@ -13,6 +13,12 @@ Moress is a private, one-to-one messaging app. The static frontend is built with
 
 Groups, file attachments, push notifications, and online-presence indicators are not part of this MVP. Message bodies are limited to 4,000 characters.
 
+## Install on mobile
+
+Moress is a Progressive Web App. On Android, open the site in Chrome and choose **Install app** or **Add to Home screen** from the browser menu. On iPhone, open it in Safari, tap **Share**, then **Add to Home Screen**.
+
+The service worker caches only the static app shell and assets. Sign-in, conversations, and messages still require an internet connection; private chat data is not cached for offline use.
+
 ## Local development
 
 Use Node.js 22.12 or later:

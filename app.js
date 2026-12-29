@@ -1,4 +1,5 @@
 import { getSupabaseClient } from "./src/lib/supabase.js";
+import { registerServiceWorker } from "./src/lib/pwa.js";
 import {
   createOrGetDirectConversation,
   listConversationMessages,
@@ -1577,6 +1578,7 @@ import {
   });
 
   render();
+  registerServiceWorker();
   void initializeAuth();
 
   document.addEventListener("keydown", event => {
