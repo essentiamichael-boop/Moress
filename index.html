@@ -2,24 +2,27 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="theme-color" content="#170d29">
-    <meta name="description" content="Private one-to-one conversations with Moress">
+    <meta name="description" content="One-to-one messaging with Moress">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Moress">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest">
-    <link rel="icon" href="assets/Moress_Compact_Logo_Assets_V1/icons/icon-32.png" type="image/png">
-    <link rel="apple-touch-icon" href="assets/Moress_Compact_Logo_Assets_V1/icons/icon-180.png">
-    <link rel="stylesheet" href="styles.css">
-    <title>Moress — Private conversations, more thoughtfully</title>
+    <link rel="icon" href="%BASE_URL%brand/moress-icon-32.png" type="image/png">
+    <link rel="apple-touch-icon" href="%BASE_URL%brand/apple-touch-icon.png">
+    <link rel="stylesheet" href="/styles.css">
+    <title>Moress</title>
     <script type="module" src="/app.js"></script>
   </head>
   <body>
-    <main id="app" aria-label="Moress messaging app"></main>
-    <input id="attachment-input" type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
-    <input id="contact-photo-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
-    <noscript>Moress preview needs JavaScript enabled to show the interface.</noscript>
+    <div id="app">
+      <div class="splash" role="status" aria-label="Opening Moress">
+        <img src="%BASE_URL%brand/moress-chat-bubble-compact.svg" alt="" width="112" height="112">
+      </div>
+    </div>
+    <div id="toasts" aria-live="polite"></div>
+    <noscript>Moress needs JavaScript to run.</noscript>
   </body>
 </html>

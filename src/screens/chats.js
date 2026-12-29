@@ -1,0 +1,98 @@
+import { listMyConversations } from "../lib/messaging.js";
+import { getSupabaseClient } from "../lib/supabase.js";
+import { isConversationVisible, isMessageVisible } from "../prefs.js";
+import { errorText, state } from "../state.js";
+import { $, avatar, esc, html, icon, shortTime } from "../ui/dom.js";
+import { animate, EASE_SPRING, flip, stagger } from "../ui/motion.js";
+
+export const chatsView = () => `<section class="view" data-view="chats" aria-label="Chats">
+  <header class="view-head"><h1>Chats</h1><button class="icon-btn" data-action="new-chat" aria-label="New chat">${icon("plus")}</button></header>
+  <div class="scroll">
+    <label class="search">${icon("search", 18)}<input id="chat-search" type="search" placeholder="Search" aria-label="Search conversations"></label>
+    <div class="quick" aria-label="Recent people"></div>
+    <div class="chat-list"></div>
+    <div class="list-empty"></div>
+  </div>
+</section>`;
+
+export async function refreshConversations() {
+  const userId = state.user?.id;
+  if (!userId) return;
+  try {
+    const rows = await listMyConversations(getSupabaseClient());
+    if (state.user?.id !== userId) return;
+    state.conversations = rows;
+    state.listError = "";
+  } catch (error) {
+    if (state.user?.id !== userId) return;
+    state.listError = errorText(error, "Couldn’t load your chats.");
+  }
+  state.loaded = true;
+  renderChats();
+}
+
+export function renderChats() {
+  const list = $(".chat-list");
+  if (!list) return;
+  const empty = $(".list-empty");
+  const quick = $(".quick");
+  if (!state.loaded) {
+    list.innerHTML = Array.from({ length: 6 }, () => `<div class="row skeleton" data-key="s"><span class="avatar"></span><span class="row-copy"><i></i><i></i></span></div>`).join("");
+    return;
+  }
+  list.querySelectorAll(".skeleton").forEach(n => n.remove());
+  const visible = state.conversations.filter(isConversationVisible);
+  const query = state.search.trim().toLowerCase();
+  const rows = visible.filter(c => `${c.display_name} ${c.username || ""} ${c.last_message_body || ""}`.toLowerCase().includes(query));
+
+  const recent = query ? [] : visible.slice(0, 10);
+  const quickKey = recent.map(c => c.conversation_id + c.display_name).join();
+  if (quick.dataset.key !== quickKey) {
+    quick.dataset.key = quickKey;
+    quick.innerHTML = recent.length ? `<button data-action="new-chat"><span class="avatar add">${icon("plus")}</span><span>New</span></button>` +
+      recent.map(c => `<button data-action="open-chat" data-id="${esc(c.conversation_id)}">${avatar(c.display_name)}<span>${esc(c.display_name.split(" ")[0])}</span></button>`).join("") : "";
+  }
+
+  const first = !list.children.length;
+  const existing = new Map([...list.children].map(n => [n.dataset.key, n]));
+  flip(list, () => {
+    const nodes = rows.map(c => {
+      const hasPreview = c.last_message_body && isMessageVisible(c.conversation_id, c.last_message_at);
+      const unread = c.conversation_id === state.openId ? 0 : c.unread_count;
+      const signature = JSON.stringify([c.display_name, hasPreview && c.last_message_body, c.last_message_at, unread, state.openId === c.conversation_id]);
+      let node = existing.get(c.conversation_id);
+      if (node?.dataset.signature === signature) return node;
+      const next = html(`<button class="row" data-action="open-chat" data-id="${esc(c.conversation_id)}" data-key="${esc(c.conversation_id)}">
+        ${avatar(c.display_name)}
+        <span class="row-copy">
+          <span class="row-line"><strong>${esc(c.display_name)}</strong><time>${hasPreview ? esc(shortTime(c.last_message_at)) : ""}</time></span>
+          <span class="row-line"><span class="preview">${hasPreview ? esc(c.last_message_body) : "Say hello"}</span>${unread ? `<b class="badge">${unread > 99 ? "99+" : Number(unread)}</b>` : ""}</span>
+        </span></button>`);
+      next.dataset.signature = signature;
+      next.classList.toggle("selected", state.openId === c.conversation_id);
+      next.classList.toggle("unread", Boolean(unread));
+      if (node && unread) animate($(".badge", next), [{ transform: "scale(.3)" }, { transform: "none" }], { delay: 60, easing: EASE_SPRING });
+      return next;
+    });
+    list.replaceChildren(...nodes);
+  });
+  if (first) stagger(list.children);
+
+  empty.innerHTML = rows.length ? ""
+    : state.listError ? `<p role="alert">${esc(state.listError)}</p><button class="btn ghost" data-action="retry-list">Try again</button>`
+    : query ? `<p>No chats match “${esc(state.search)}”.</p>`
+    : `<span class="empty-art">${icon("chat", 34)}</span><h2>No chats yet</h2><p>Find someone by phone number to start talking.</p><button class="btn primary" data-action="new-chat">Find people</button>`;
+
+  const total = visible.reduce((sum, c) => sum + (c.conversation_id === state.openId ? 0 : c.unread_count || 0), 0);
+  setBadge("chats", total);
+  document.title = total ? `(${total}) Moress` : "Moress";
+}
+
+export function setBadge(tab, count) {
+  const badge = $(`.nav [data-tab="${tab}"] .badge`);
+  if (!badge) return;
+  const value = count > 99 ? "99+" : String(count || "");
+  if (badge.textContent !== value && count) animate(badge, [{ transform: "scale(.3)" }, { transform: "none" }], { easing: EASE_SPRING });
+  badge.textContent = value;
+  badge.hidden = !count;
+}

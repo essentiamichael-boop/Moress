@@ -1,10 +1,10 @@
 const CACHE_PREFIX = "moress-app-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}1`;
+const CACHE_NAME = `${CACHE_PREFIX}2`;
 const APP_SCOPE_URL = new URL(self.registration.scope);
 const APP_SHELL_URL = new URL("./", APP_SCOPE_URL);
 const STATIC_ASSET_PATTERN = /\.(?:css|js|png|svg|webmanifest|ico)$/i;
 const EXTRA_ASSET_PATHS = [
-  "assets/Moress_Compact_Logo_Assets_V1/logo/moress-mark-gradient.svg",
+  "brand/moress-chat-bubble-compact.svg",
   "icons/moress-192.png",
   "icons/moress-512.png"
 ];
