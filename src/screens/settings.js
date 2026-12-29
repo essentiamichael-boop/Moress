@@ -44,9 +44,9 @@ export const settingsView = () => `<section class="view" data-view="settings" ar
       <div class="sample msg mine"><div class="bubble"><span class="text">This is how your messages look.</span></div></div>
     </div>
     <div class="card"><h2>Privacy</h2>
-      <p class="label">Who can see when you’re online</p>${segmented("online_status_visibility", [["everyone", "Everyone"], ["my_contacts", "My contacts"], ["nobody", "Nobody"]], "my_contacts")}
+      <p class="label">Who can see when you’re online and last seen</p>${segmented("online_status_visibility", [["everyone", "Everyone"], ["my_contacts", "My contacts"], ["nobody", "Nobody"]], "my_contacts")}
       <label class="switch"><span>Read receipts</span><input type="checkbox" role="switch" id="receipts"><i></i></label>
-      <p class="hint">Saved to your account. Chats don’t show online status or read marks yet.</p>
+      <p class="hint">Saved to your account.</p>
     </div>
     <button class="btn ghost warn-text" data-action="sign-out">Sign out</button>
   </div>

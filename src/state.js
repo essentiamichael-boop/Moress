@@ -13,6 +13,7 @@ export const blankState = () => ({
   drafts: {},
   channel: null,
   requests: [],
+  ticks: {},
   phone: ""
 });
 export let state = blankState();

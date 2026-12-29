@@ -4,6 +4,7 @@ import { getSupabaseClient } from "./src/lib/supabase.js";
 import { registerServiceWorker } from "./src/lib/pwa.js";
 import { isInstalled, isIOS, pushOn, pushSupported, subscribe, unsubscribe } from "./src/lib/push.js";
 import { loadAvatars, resetMedia } from "./src/media/store.js";
+import { setupBack, syncBack } from "./src/ui/back.js";
 import { markDelivered, startPresence, stopPresence } from "./src/lib/status.js";
 import { playSound } from "./src/media/sounds.js";
 import { dismissBanner, showBanner } from "./src/ui/banner.js";
@@ -12,7 +13,7 @@ import { resetState, state } from "./src/state.js";
 import { $, $$, html, icon, LOGO, toast } from "./src/ui/dom.js";
 import { animate, EASE_SPRING, stagger } from "./src/ui/motion.js";
 import { resetPasswordSheet, welcome } from "./src/screens/auth.js";
-import { chatsView, refreshConversations, renderChats } from "./src/screens/chats.js";
+import { chatsView, refreshConversations, refreshTicks, renderChats } from "./src/screens/chats.js";
 import { closeChannel, emptyThread, leaveThread, openThread, syncThread, threadAction } from "./src/screens/thread.js";
 import { peopleAction, peopleView, refreshPeople, wirePeople } from "./src/screens/people.js";
 import { enablePush, flipTheme, renderAccount, settingsView, signOut, wireSettings } from "./src/screens/settings.js";
@@ -32,7 +33,7 @@ function renderPushCard() {
 }
 
 // Messages for chats that aren't open drop in as a banner and update the list.
-let inbox = null;
+let inbox = null, inboxTicks = null;
 function watchInbox() {
   const supabase = getSupabaseClient();
   inbox = supabase.channel("inbox")
@@ -51,8 +52,14 @@ function watchInbox() {
       if (!known) announce(state.conversations.find(c => c.conversation_id === message.conversation_id));
     })
     .subscribe();
+  // Keeps the ticks on the chat list up to date.
+  inboxTicks = supabase.channel("inbox-receipts")
+    .on("postgres_changes", { event: "*", schema: "public", table: "message_receipts" }, () => void refreshTicks())
+    .subscribe();
 }
 function stopInbox() {
+  if (inboxTicks) void getSupabaseClient().removeChannel(inboxTicks).catch(() => {});
+  inboxTicks = null;
   if (inbox) void getSupabaseClient().removeChannel(inbox).catch(() => {});
   inbox = null;
   dismissBanner();
@@ -108,13 +115,11 @@ function setTab(tab) {
   if (tab === "people") void refreshPeople();
 }
 
-// The phone's back button closes the open chat instead of leaving the app.
 function openChat(id) {
-  const alreadyOpen = Boolean(state.openId);
   if (state.openId === id) return showThread();
   if (!openThread(id)) return;
-  if (!alreadyOpen) history.pushState({ moress: "chat" }, "");
   showThread();
+  syncBack();
   if (!phone()) animate($(".thread"), [{ opacity: .3, transform: "translateX(14px)" }, { opacity: 1, transform: "none" }]);
 }
 function showThread() {
@@ -128,13 +133,25 @@ function hideThread() {
   leaveThread();
   setTimeout(() => { if (!state.openId && closing) $(".thread").innerHTML = emptyThread(); }, phone() ? 380 : 0);
 }
-function closeChat() {
-  if (history.state?.moress === "chat") history.back();
-  else hideThread();
-}
-addEventListener("popstate", () => {
-  $$("dialog").forEach(d => { d.close(); d.remove(); });
-  hideThread();
+const closeChat = hideThread;
+
+// What Back closes, topmost first.
+setupBack(() => {
+  const layers = [];
+  const click = node => () => node.click();
+  $$("dialog[open]:not(.leaving)").reverse().forEach(d => layers.push(() => d.dispatchEvent(new Event("cancel", { cancelable: true }))));
+  const recording = $('[data-rec="cancel"]');
+  if (recording) layers.push(click(recording));
+  const search = $('.thread-search:not([hidden]) [data-action="search-thread"]');
+  if (search) layers.push(click(search));
+  if (state.user) {
+    if (state.openId) layers.push(hideThread);
+    if (state.tab !== "chats") layers.push(() => setTab("chats"));
+  } else {
+    const previous = $(".gate.auth [data-back], .gate.auth [data-signin]");
+    if (previous) layers.push(click(previous));
+  }
+  return layers;
 });
 
 // Drag from the left edge to go back, following the finger.
@@ -188,7 +205,7 @@ async function enter(user) {
   resetState();
   state.user = user;
   loadLocal(user.id);
-  if (history.state?.moress || location.hash.startsWith("#chat=")) history.replaceState(null, "", location.pathname + location.search);
+  if (location.hash.startsWith("#chat=")) history.replaceState(history.state, "", location.pathname + location.search);
   buildShell();
   const supabase = getSupabaseClient();
   try {

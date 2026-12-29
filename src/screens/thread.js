@@ -1,7 +1,7 @@
 import { listConversationMessages, markConversationRead, MESSAGE_BODY_MAX_LENGTH, sendConversationMessage, subscribeToConversationMessages } from "../lib/messaging.js";
 import { getSupabaseClient } from "../lib/supabase.js";
 import { clearNotifications } from "../lib/push.js";
-import { warmSender, watchReceipts } from "../lib/status.js";
+import { warmSender, watchPeer, watchReceipts } from "../lib/status.js";
 import { playSound } from "../media/sounds.js";
 import { attachmentMarkup, stopAudio, wireAttachment } from "../media/bubbles.js";
 import { attachSheet, cancelRecording, startRecording } from "../media/compose.js";
@@ -23,6 +23,14 @@ const toBottom = (smooth = false) => area()?.scrollTo({ top: area().scrollHeight
 // The other person's "delivered up to" and "read up to" times for the open chat.
 let receipt = {};
 let stopReceipts = null;
+let stopPeer = null;
+function presenceText(peer) {
+  if (!peer) return "";
+  if (peer.online) return "Online";
+  if (Date.now() - Date.parse(peer.last_seen) < 60000) return "last seen just now";
+  const day = dayLabel(peer.last_seen);
+  return `last seen ${/^(today|yesterday)$/i.test(day) ? day.toLowerCase() : day} at ${shortTime(peer.last_seen, false)}`;
+}
 function tickState(m) {
   const sent = Date.parse(m.created_at);
   if (Date.parse(receipt.read_at) >= sent) return "read";
@@ -56,7 +64,7 @@ export function openThread(conversationId) {
   pane().innerHTML = `
     <header class="thread-head">
       <button class="icon-btn back" data-action="close-chat" aria-label="Back to chats">${icon("back")}</button>
-      <button class="who" data-action="contact-info">${avatar(name, "small", conversation.other_user_id)}<span><strong>${esc(name)}</strong><small>${conversation.username ? `@${esc(conversation.username)}` : "Tap for details"}</small></span></button>
+      <button class="who" data-action="contact-info">${avatar(name, "small", conversation.other_user_id)}<span><strong>${esc(name)}</strong><small class="peer-status">&nbsp;</small></span></button>
       <button class="icon-btn" data-action="search-thread" aria-label="Search this chat">${icon("search")}</button>
       <button class="icon-btn" data-action="chat-menu" aria-label="Chat options">${icon("more")}</button>
     </header>
@@ -80,6 +88,12 @@ export function openThread(conversationId) {
     if (state.openId === conversationId) renderMessages();
   });
   warmSender();
+  stopPeer = watchPeer(conversation.other_user_id, peer => {
+    const line = $(".thread .peer-status");
+    if (!line || state.openId !== conversationId) return;
+    line.textContent = presenceText(peer);
+    line.hidden = !line.textContent;
+  });
   return true;
 }
 
@@ -94,6 +108,8 @@ export function closeChannel() {
   stopAudio();
   stopReceipts?.();
   stopReceipts = null;
+  stopPeer?.();
+  stopPeer = null;
   receipt = {};
   const channel = state.channel;
   state.channel = null;

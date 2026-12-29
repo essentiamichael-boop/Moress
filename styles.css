@@ -386,3 +386,21 @@ input[type="range"] { accent-color: var(--accent); width: 100%; height: 32px; }
 .countdown b { font-size: 2.2rem; font-variant-numeric: tabular-nums; }
 .countdown span { color: var(--muted); font-size: .85rem; }
 .countdown.expired b { font-size: 1.5rem; color: var(--muted); }
+
+/* ---------- chat list: unread count on the photo, status column ---------- */
+.row { --ring: var(--bg); }
+.row.unread { --ring: var(--surface); }
+.row:hover, .row.selected { --ring: var(--soft); }
+.avatar-wrap { position: relative; flex: none; display: flex; }
+.avatar-wrap .badge { position: absolute; top: -5px; right: -6px; min-width: 22px; height: 22px; border: 2.5px solid var(--ring); font-weight: 700; box-shadow: 0 3px 10px rgb(40 10 90 / .35); }
+.row-side { align-self: stretch; flex: none; width: 19px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 13px; color: var(--muted); }
+.row-side .presence { margin: 0; }
+.row-side .mark.tick[hidden] { display: inline-flex; visibility: hidden; }
+
+/* Green fades into a light background, so light mode uses a vivid rose. */
+:root[data-theme="light"] .presence.on { background: #e8116f; box-shadow: 0 0 0 3px rgb(232 17 111 / .18), 0 0 9px 1px rgb(232 17 111 / .6); animation-name: glow-light; }
+@keyframes glow-light { 50% { box-shadow: 0 0 0 4px rgb(232 17 111 / .1), 0 0 14px 3px rgb(232 17 111 / .75); } }
+:root[data-theme="light"] .row-side .mark.tick[data-state="read"] i { background: #0a72f0; box-shadow: none; }
+
+/* ---------- last seen under the name ---------- */
+.who small.peer-status { opacity: .75; font-weight: 500; }

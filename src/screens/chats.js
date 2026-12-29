@@ -28,6 +28,7 @@ export async function refreshConversations() {
     state.conversations = rows;
     state.listError = "";
     void loadAvatars(rows.map(c => c.other_user_id));
+    void refreshTicks();
   } catch (error) {
     if (state.user?.id !== userId) return;
     state.listError = errorText(error, "Couldn’t load your chats.");
@@ -35,6 +36,36 @@ export async function refreshConversations() {
   state.loaded = true;
   renderChats();
   if (first) void refreshOnline();
+}
+
+// Ticks beside my own latest message in each chat.
+const TICK_LABEL = { sent: "Sent", delivered: "Delivered", read: "Read" };
+function paintTicks() {
+  document.querySelectorAll(".row .mark.tick").forEach(mark => {
+    const id = mark.closest(".row").dataset.id;
+    const tick = state.ticks[id];
+    const conversation = state.conversations.find(c => c.conversation_id === id);
+    // Only when the newest message shown is the one the tick belongs to.
+    const current = tick && conversation && Date.parse(tick.sent_at) >= Date.parse(conversation.last_message_at)
+      && isMessageVisible(id, conversation.last_message_at);
+    mark.hidden = !current;
+    if (!current) return;
+    const sent = Date.parse(tick.sent_at);
+    const value = Date.parse(tick.read_at) >= sent ? "read" : Date.parse(tick.delivered_at) >= sent ? "delivered" : "sent";
+    mark.dataset.state = value;
+    mark.setAttribute("aria-label", TICK_LABEL[value]);
+  });
+}
+export async function refreshTicks() {
+  const userId = state.user?.id;
+  if (!userId) return;
+  try {
+    const { data, error } = await getSupabaseClient().rpc("get_chat_ticks");
+    if (error) throw error;
+    if (state.user?.id !== userId) return;
+    state.ticks = Object.fromEntries((data || []).map(t => [t.conversation_id, t]));
+    paintTicks();
+  } catch (error) { console.warn("Ticks unavailable", error); }
 }
 
 export function renderChats() {
@@ -69,11 +100,13 @@ export function renderChats() {
       let node = existing.get(c.conversation_id);
       if (node?.dataset.signature === signature) return node;
       const next = html(`<button class="row" data-action="open-chat" data-id="${esc(c.conversation_id)}" data-key="${esc(c.conversation_id)}">
-        ${avatar(c.display_name, "", c.other_user_id)}
+        <span class="avatar-wrap">${avatar(c.display_name, "", c.other_user_id)}${unread ? `<b class="badge">${unread > 99 ? "99+" : Number(unread)}</b>` : ""}</span>
         <span class="row-copy">
-          <span class="row-line"><strong>${esc(c.display_name)}</strong><span class="presence" role="img" aria-label="Offline" data-user="${esc(c.other_user_id)}"></span></span>
-          <span class="row-line"><span class="preview">${hasPreview ? esc(c.last_message_body) : "Say hello"}</span>${unread ? `<b class="badge">${unread > 99 ? "99+" : Number(unread)}</b>` : ""}</span>
-        </span></button>`);
+          <span class="row-line"><strong>${esc(c.display_name)}</strong></span>
+          <span class="row-line"><span class="preview">${hasPreview ? esc(c.last_message_body) : "Say hello"}</span></span>
+        </span>
+        <span class="row-side"><span class="presence" role="img" aria-label="Offline" data-user="${esc(c.other_user_id)}"></span>
+          <span class="mark tick" role="img" hidden><i></i><i></i></span></span></button>`);
       next.dataset.signature = signature;
       next.classList.toggle("selected", state.openId === c.conversation_id);
       next.classList.toggle("unread", Boolean(unread));
@@ -83,6 +116,7 @@ export function renderChats() {
     list.replaceChildren(...nodes);
   });
   paintOnline();
+  paintTicks();
   if (first) stagger(list.children);
 
   empty.innerHTML = rows.length ? ""

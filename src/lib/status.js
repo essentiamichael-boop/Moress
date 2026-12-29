@@ -56,6 +56,27 @@ export function stopPresence() {
 }
 export const goOffline = () => call("set_presence", { p_online: false }).catch(() => {});
 
+// Online or last seen for the person whose chat is open. Returns a stop function.
+export function watchPeer(userId, apply) {
+  let stopped = false;
+  const load = async () => {
+    if (!visible()) return;
+    try {
+      const rows = await call("get_presence", { p_user_id: userId });
+      if (!stopped) apply(rows?.[0] || null);
+    } catch (error) { console.warn("Last seen unavailable", error); }
+  };
+  void load();
+  const timer = setInterval(() => void load(), 8000);
+  const back = () => void load();
+  document.addEventListener("visibilitychange", back);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", back);
+  };
+}
+
 // ---------- delivered and read ----------
 export function markDelivered() {
   if (state.user && state.conversations.some(c => c.unread_count)) void call("mark_delivered").catch(() => {});
