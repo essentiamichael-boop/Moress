@@ -2,7 +2,7 @@ import { getSupabaseClient } from "../lib/supabase.js";
 import { isInstalled, isIOS, pushOn, pushSupported, subscribe, unsubscribe } from "../lib/push.js";
 import { photoSheet } from "../media/photo.js";
 import { loadAvatars } from "../media/store.js";
-import { playSound, SOUNDS } from "../media/sounds.js";
+import { chosenSound, playSound, saveSound, SOUNDS, syncAlert } from "../media/sounds.js";
 import { canInstall, install, onInstallChange } from "../lib/pwa.js";
 import { goOffline } from "../lib/status.js";
 import { isDark, prefs, setPref } from "../prefs.js";
@@ -32,8 +32,9 @@ export const settingsView = () => `<section class="view" data-view="settings" ar
       <label class="switch"><span>Show message text</span><input type="checkbox" role="switch" id="preview"><i></i></label>
       <p class="hint" id="push-note"></p>
       <p class="label">Sound</p>
-      <div class="sounds" role="group" aria-label="Notification sound">${Object.entries(SOUNDS).map(([key, s]) => `<button type="button" data-sound="${key}" aria-pressed="${(prefs.sound || "moress") === key}">${s.label}</button>`).join("")}</div>
-      <p class="hint">Plays while Moress is open. When it’s closed, your phone’s notification sound is used.</p>
+      <div class="sounds" role="group" aria-label="Notification sound">${Object.entries(SOUNDS).map(([key, s]) => `<button type="button" data-sound="${key}" aria-pressed="${chosenSound() === key}">${s.label}</button>`).join("")}</div>
+      <p class="hint" id="sound-note"></p>
+      <button type="button" class="btn ghost" id="save-sound" hidden></button>
       <button type="button" class="btn ghost" id="install" hidden>Install Moress on this device</button>
     </div>
     <div class="card"><h2>Appearance</h2>
@@ -133,8 +134,23 @@ export function wireSettings() {
       setPref("sound", sound);
       $$("[data-sound]", view).forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sound === sound)));
       playSound(sound);
+      paintSound();
+      void syncAlert();
     }
   });
+  const paintSound = () => {
+    const name = chosenSound();
+    const android = /android/i.test(navigator.userAgent);
+    const own = name !== "phone" && name !== "none";
+    $("#sound-note").textContent = name === "phone" ? "The same sound plays whether Moress is open or closed."
+      : name === "none" ? "Silent while Moress is open. Your phone still decides the sound when it’s closed."
+      : android ? "To hear this when Moress is closed too: save it, then in your phone’s settings open Apps, Moress, Notifications, and choose it as the sound."
+      : "Plays while Moress is open. When it’s closed, your phone only allows its own sound. Choose Phone sound to match.";
+    $("#save-sound").hidden = !(own && android);
+    $("#save-sound").textContent = `Save the ${SOUNDS[name].label} sound`;
+  };
+  paintSound();
+  $("#save-sound").addEventListener("click", () => void saveSound(chosenSound()));
   const button = $("#install");
   const showInstall = () => { button.hidden = !canInstall(); };
   onInstallChange(showInstall);

@@ -2,7 +2,7 @@ import { listConversationMessages, markConversationRead, MESSAGE_BODY_MAX_LENGTH
 import { getSupabaseClient } from "../lib/supabase.js";
 import { clearNotifications } from "../lib/push.js";
 import { warmSender, watchPeer, watchReceipts } from "../lib/status.js";
-import { playSound } from "../media/sounds.js";
+import { playSound, syncAlert } from "../media/sounds.js";
 import { attachmentMarkup, stopAudio, wireAttachment } from "../media/bubbles.js";
 import { attachSheet, cancelRecording, startRecording } from "../media/compose.js";
 import { loadAttachments, sendAttachment } from "../media/files.js";
@@ -83,6 +83,7 @@ export function openThread(conversationId) {
   renderChats();
   void load(conversationId);
   void clearNotifications(conversationId);
+  void syncAlert(conversationId);
   stopReceipts = watchReceipts(conversationId, state.user.id, row => {
     receipt = row;
     if (state.openId === conversationId) renderMessages();
@@ -106,6 +107,7 @@ export function leaveThread() {
 export function closeChannel() {
   cancelRecording();
   stopAudio();
+  void syncAlert();
   stopReceipts?.();
   stopReceipts = null;
   stopPeer?.();

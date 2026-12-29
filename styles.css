@@ -404,3 +404,6 @@ input[type="range"] { accent-color: var(--accent); width: 100%; height: 32px; }
 
 /* ---------- last seen under the name ---------- */
 .who small.peer-status { opacity: .75; font-weight: 500; }
+
+/* Unread count: large and bright enough to read at a glance. */
+.avatar-wrap .badge { top: -8px; right: -9px; min-width: 27px; height: 27px; padding: 0 7px; font-size: .9rem; font-weight: 800; background: linear-gradient(135deg, #ff4d7d, #e3125f); border: 3px solid var(--ring); box-shadow: 0 4px 14px rgb(227 18 95 / .55); }

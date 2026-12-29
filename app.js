@@ -6,7 +6,7 @@ import { isInstalled, isIOS, pushOn, pushSupported, subscribe, unsubscribe } fro
 import { loadAvatars, resetMedia } from "./src/media/store.js";
 import { setupBack, syncBack } from "./src/ui/back.js";
 import { markDelivered, startPresence, stopPresence } from "./src/lib/status.js";
-import { playSound } from "./src/media/sounds.js";
+import { playSound, syncAlert } from "./src/media/sounds.js";
 import { dismissBanner, showBanner } from "./src/ui/banner.js";
 import { applyPrefs, loadLocal, prefs, setPref } from "./src/prefs.js";
 import { resetState, state } from "./src/state.js";
@@ -229,6 +229,7 @@ async function enter(user) {
   watchInbox();
   markDelivered();
   startPresence();
+  void syncAlert();
   if (pushOn()) subscribe().catch(error => console.warn("Notifications not refreshed", error));
 }
 
