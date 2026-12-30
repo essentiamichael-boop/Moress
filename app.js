@@ -145,6 +145,8 @@ setupBack(() => {
   $$("dialog[open]:not(.leaving)").reverse().forEach(d => layers.push(() => d.dispatchEvent(new Event("cancel", { cancelable: true }))));
   const recording = $('[data-rec="cancel"]');
   if (recording) layers.push(click(recording));
+  const reply = $('.reply-bar:not([hidden]) [data-action="cancel-reply"]');
+  if (reply) layers.push(click(reply));
   const search = $('.thread-search:not([hidden]) [data-action="search-thread"]');
   if (search) layers.push(click(search));
   if (state.user) {

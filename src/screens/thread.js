@@ -11,6 +11,7 @@ import { errorText, state } from "../state.js";
 import { $, $$, avatar, confirmSheet, dayLabel, esc, html, icon, LOGO, sheet, shortTime, toast } from "../ui/dom.js";
 import { animate, EASE_SPRING, flyFrom } from "../ui/motion.js";
 import { heartbeat, heartWords, paintExtras, specialBubble, stopUs, usAction, watchUs, wireHeart, wireMessageMenu, reloadUs } from "../us/us.js";
+import { cancelReply, quoteFor, quoteMarkup, stopReplies, takeReply, startReply, watchReplies, wireSwipeReply } from "../ui/reply.js";
 import { refreshBonds, refreshConversations, renderChats } from "./chats.js";
 
 let filter = "";
@@ -76,6 +77,7 @@ export function openThread(conversationId) {
     <div class="messages" role="log" aria-label="Messages with ${esc(name)}"></div>
     <button class="jump" data-action="jump" aria-label="Go to newest message">${icon("down", 20)}</button>
     <button type="button" class="heart-fab" aria-label="Hold to send a heartbeat" hidden>${icon("heart", 24)}</button>
+    <div class="reply-bar" hidden></div>
     <form class="composer" novalidate>
       <button type="button" class="icon-btn" data-action="emoji" aria-label="Add emoji">${icon("smile")}</button>
       <button type="button" class="icon-btn" data-action="attach" aria-label="Attach a photo or document">${icon("clip")}</button>
@@ -89,6 +91,7 @@ export function openThread(conversationId) {
     renderMessages();
     void refreshBonds();
   });
+  watchReplies(conversationId, () => { if (state.openId === conversationId) { const stick = nearBottom(); renderMessages(); if (stick) toBottom(); } });
   renderChats();
   void load(conversationId);
   const waiting = conversation.unread_count && heartWords(conversation.last_message_body);
@@ -120,6 +123,7 @@ export function closeChannel() {
   stopAudio();
   void syncAlert();
   stopUs();
+  stopReplies();
   $(".thread")?.classList.remove("us");
   stopReceipts?.();
   stopReceipts = null;
@@ -234,7 +238,7 @@ async function receive(message, conversationId) {
   } catch (error) { banner(errorText(error)); }
 }
 
-const signature = m => `${m.status || ""}|${m.body}|${m.attachment ? 1 : 0}|${specialBubble(m)?.key || ""}`;
+const signature = m => `${m.status || ""}|${m.body}|${m.attachment ? 1 : 0}|${specialBubble(m)?.key || ""}|${JSON.stringify(quoteFor(m))}`;
 
 function bubble(m) {
   const mine = m.sender_id === state.user.id;
@@ -242,7 +246,7 @@ function bubble(m) {
     : m.status === "failed" ? "" : `<span class="mark tick" role="img"><i></i><i></i></span>`;
   const special = m.attachment ? null : specialBubble(m);
   const node = html(`<div class="msg ${mine ? "mine" : "theirs"}" data-key="${esc(keyOf(m))}">
-    <div class="bubble ${m.attachment ? `has-${m.attachment.kind}` : special ? `has-${special.kind}` : ""}">${m.attachment ? attachmentMarkup(m.attachment) : special ? special.markup : `<span class="text">${esc(m.body)}</span>`}<span class="meta"><time>${esc(shortTime(m.created_at, false))}</time>${mark}</span></div>
+    <div class="bubble ${quoteFor(m) ? "has-quote " : ""}${m.attachment ? `has-${m.attachment.kind}` : special ? `has-${special.kind}` : ""}">${quoteMarkup(quoteFor(m))}${m.attachment ? attachmentMarkup(m.attachment) : special ? special.markup : `<span class="text">${esc(m.body)}</span>`}<span class="meta"><time>${esc(shortTime(m.created_at, false))}</time>${mark}</span></div>
     ${m.status === "failed" ? `<button class="retry" data-action="retry" data-id="${esc(keyOf(m))}">Not sent. Tap to try again</button>` : ""}
   </div>`);
   node.dataset.signature = signature(m);
@@ -290,9 +294,20 @@ function renderMessages({ animateNew = false } = {}) {
 async function deliver(message, conversationId) {
   const userId = state.user.id;
   try {
-    const saved = message.blob
-      ? await sendAttachment(userId, conversationId, message)
-      : await sendConversationMessage(getSupabaseClient(), conversationId, message.body);
+    let saved;
+    if (message.blob) {
+      saved = await sendAttachment(userId, conversationId, message);
+      // The file is sent either way; only the quote would be missing if this failed.
+      if (message.reply_to) {
+        const { error } = await getSupabaseClient().rpc("link_reply", { p_message_id: saved.message_id, p_reply_to: message.reply_to });
+        if (error) console.warn("Reply link not saved", error);
+      }
+    } else if (message.reply_to) {
+      const { data, error } = await getSupabaseClient().rpc("send_reply", { p_conversation_id: conversationId, p_body: message.body, p_reply_to: message.reply_to });
+      if (error) throw error;
+      if (!data?.[0]?.message_id) throw new Error("The message was not saved. Please try again.");
+      saved = data[0];
+    } else saved = await sendConversationMessage(getSupabaseClient(), conversationId, message.body);
     if (state.user?.id !== userId) return;
     const list = state.messages[conversationId];
     // Drop a second copy if Realtime already added the saved row.
@@ -328,7 +343,7 @@ function post(id, body, extra = {}) {
 
 const sendMedia = id => (blob, attachment) => {
   if (state.openId !== id) return;
-  post(id, LABELS[attachment.kind](attachment), { blob, attachment });
+  post(id, LABELS[attachment.kind](attachment), { blob, attachment, reply_to: takeReply() });
 };
 
 function send() {
@@ -339,7 +354,7 @@ function send() {
   input.value = "";
   state.drafts[id] = "";
   resize(input);
-  post(id, body);
+  post(id, body, { reply_to: takeReply() });
   animate($(".composer .i-send svg"), [{ transform: "translateY(0)", opacity: 1 }, { transform: "translateY(-150%)", opacity: 0, offset: .45 }, { transform: "translateY(150%)", opacity: 0, offset: .46 }, { transform: "none", opacity: 1 }], { duration: 420 });
   input.focus();
 }
@@ -355,7 +370,9 @@ function resize(input) {
 
 function wire() {
   wireHeart($(".heart-fab"), body => post(state.openId, body));
-  wireMessageMenu(area(), key => state.messages[state.openId]?.find(m => keyOf(m) === key));
+  const byKey = key => state.messages[state.openId]?.find(m => keyOf(m) === key);
+  wireMessageMenu(area(), byKey, startReply);
+  wireSwipeReply(area(), byKey);
   const form = $(".composer");
   const input = $("textarea", form);
   input.value = state.drafts[state.openId] || "";
@@ -371,11 +388,32 @@ function wire() {
   area().addEventListener("scroll", () => $(".jump").classList.toggle("show", !nearBottom()), { passive: true });
 }
 
+// Tapping a quote goes back to the message it came from, loading older ones if needed.
+async function showOriginal(conversationId, messageId) {
+  const find = () => state.messages[conversationId]?.find(m => m.message_id === messageId);
+  try {
+    for (let page = 0; !find() && state.hasMore[conversationId] && page < 8; page++) {
+      const oldest = state.messages[conversationId][0];
+      await fetchMessages(conversationId, { created_at: oldest.created_at, id: oldest.message_id });
+      if (state.openId !== conversationId) return;
+    }
+  } catch (error) { return toast(errorText(error)); }
+  if (filter) { filter = ""; $(".thread-search").hidden = true; }
+  renderMessages();
+  const message = find();
+  const node = message && isMessageVisible(conversationId, message.created_at) && nodes.get(keyOf(message));
+  if (!node) return toast("That message isn’t here any more.");
+  node.scrollIntoView({ behavior: "smooth", block: "center" });
+  animate($(".bubble", node), [{ transform: "scale(1)" }, { transform: "scale(1.06)", boxShadow: "0 0 0 4px var(--accent)" }, { transform: "scale(1)" }], { duration: 750, delay: 300 });
+}
+
 export async function threadAction(action, button, closeChat) {
   const id = state.openId;
   if (["space", "letter", "us-accept", "us-decline"].includes(action)) return usAction(action, button);
   const conversation = current();
   if (action === "jump") toBottom(true);
+  if (action === "cancel-reply") cancelReply();
+  if (action === "quote") await showOriginal(id, button.dataset.id);
   if (action === "attach") attachSheet(sendMedia(id));
   if (action === "search-thread") {
     const bar = $(".thread-search");

@@ -525,3 +525,28 @@ input[type="range"] { accent-color: var(--accent); width: 100%; height: 32px; }
 @keyframes heart-rise { from { opacity: 0; transform: translateY(18px) scale(.6); } }
 .heartbeat b { position: absolute; top: calc(50% + 96px); left: 50%; translate: -50% 0; white-space: nowrap; padding: 8px 20px; border-radius: 999px; font-size: 1.35rem; color: #fff; background: rgb(150 16 82 / .94); box-shadow: 0 8px 24px rgb(60 0 30 / .5); }
 .chat-list .row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* ---------- sound choices ---------- */
+.sounds { display: flex; flex-wrap: wrap; gap: 8px; }
+.sounds button { padding: 9px 14px; border-radius: 999px; background: var(--soft); font-size: .86rem; font-weight: 600; transition: background .2s, color .2s, scale .2s var(--spring); }
+.sounds button:active { scale: .94; }
+.sounds button[aria-pressed="true"] { background: var(--out); color: #fff; }
+
+/* Replying to a particular message */
+.msg { position: relative; touch-action: pan-y; }
+.msg .bubble { translate: var(--dx, 0px) 0; transition: translate .28s var(--spring); }
+.msg.swiping .bubble { transition: none; }
+.msg.swiping::before { content: "↩"; position: absolute; left: 0; top: 50%; width: 32px; height: 32px; margin-top: -16px; border-radius: 50%; display: grid; place-items: center; background: var(--soft); color: var(--link); font-weight: 700; opacity: calc(var(--dx, 0px) / 60px); }
+.msg.mine.swiping::before { left: 4px; }
+.msg.armed::before { background: var(--out); color: #fff; }
+.bubble.has-quote { min-width: 140px; }
+.quoted { flex: 1 0 100%; width: 0; min-width: 100%; display: flex; flex-direction: column; gap: 1px; text-align: left; margin-bottom: 4px; padding: 6px 10px; border-radius: 12px; border-left: 3px solid var(--accent); background: var(--soft); font-size: .8rem; }
+.quoted strong { color: var(--link); font-size: .74rem; }
+.quoted span, .reply-bar small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mine .quoted { background: rgb(0 0 0 / .22); border-left-color: #fff; }
+.mine .quoted strong { color: #fff; }
+.reply-bar { display: flex; align-items: center; gap: 8px; margin: 4px 10px 0; padding: 7px 6px 7px 14px; border-radius: 20px; background: var(--glass); border: 1px solid var(--glass-edge); border-left: 4px solid var(--accent); box-shadow: var(--shadow); }
+.reply-bar[hidden] { display: none; }
+.reply-bar > span { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: .84rem; }
+.reply-bar strong { color: var(--link); font-size: .76rem; }
+.thread.replying .heart-fab, .thread.replying .jump { translate: 0 -60px; }
+@media (min-width: 800px) { .reply-bar { width: calc(100% - 28px); max-width: 860px; align-self: center; } }

@@ -228,15 +228,16 @@ async function addItem(row) {
   await load();
 }
 
-export function wireMessageMenu(box, find) {
+export function wireMessageMenu(box, find, onReply) {
   let timer = null, start = null;
   const cancel = () => { clearTimeout(timer); timer = null; };
   const menu = node => {
     const message = find(node.dataset.key);
-    if (!message || message.status || heartWords(message.body)) return;
+    if (!message || message.status) return;
     const text = message.body.slice(0, 300);
     navigator.vibrate?.(15);
     const s = sheet(`<h2>Message</h2><p class="soft quote">${esc(text)}</p>
+      <button class="menu" data-do="reply"><strong>Reply</strong><small>Answer this message</small></button>
       <button class="menu" data-do="keep"><strong>Keep in our box</strong><small>Save it where you both can find it</small></button>
       <button class="menu" data-do="promise"><strong>Make it a promise</strong><small>Tick it off when it’s done</small></button>
       <button class="menu" data-do="copy"><strong>Copy text</strong></button>
@@ -246,6 +247,7 @@ export function wireMessageMenu(box, find) {
       if (!pick) return;
       await s.close();
       try {
+        if (pick === "reply") return onReply(message);
         if (pick === "copy") { await navigator.clipboard.writeText(message.body); return toast("Copied."); }
         await addItem({ kind: pick, title: text, message_id: message.message_id });
         toast(pick === "keep" ? "Kept in your box." : "Added to promises.");
