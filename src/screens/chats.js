@@ -2,9 +2,9 @@ import { listMyConversations } from "../lib/messaging.js";
 import { loadAvatars } from "../media/store.js";
 import { paintOnline, refreshOnline } from "../lib/status.js";
 import { getSupabaseClient } from "../lib/supabase.js";
-import { isConversationVisible, isMessageVisible } from "../prefs.js";
+import { hideConversation, isConversationVisible, isMessageVisible } from "../prefs.js";
 import { errorText, state } from "../state.js";
-import { $, avatar, esc, html, icon } from "../ui/dom.js";
+import { $, avatar, confirmSheet, esc, html, icon, sheet, toast } from "../ui/dom.js";
 import { animate, EASE_SPRING, flip, stagger } from "../ui/motion.js";
 
 export const chatsView = () => `<section class="view" data-view="chats" aria-label="Chats">
@@ -17,6 +17,55 @@ export const chatsView = () => `<section class="view" data-view="chats" aria-lab
     <div class="list-empty"></div>
   </div>
 </section>`;
+
+// Press and hold a chat to delete it from your list. The person stays under People.
+export function wireChatHold(onDeleted) {
+  const list = $(".chat-list");
+  let timer = null, start = null, held = false;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  const menu = row => {
+    const id = row.dataset.id;
+    const conversation = state.conversations.find(c => c.conversation_id === id);
+    if (!conversation || document.querySelector("dialog[open]")) return;
+    held = true;
+    navigator.vibrate?.(15);
+    const s = sheet(`<h2>${esc(conversation.display_name)}</h2>
+      <button class="menu warn" data-do="delete"><strong>Delete chat</strong><small>Remove it from your chat list</small></button>
+      <button class="btn ghost" data-close>Cancel</button>`, { label: "Chat options" });
+    s.node.querySelector("[data-do]").addEventListener("click", async () => {
+      await s.close();
+      const ok = await confirmSheet({
+        title: "Delete this chat?",
+        body: `It leaves your chat list and its messages are cleared on this device. ${conversation.display_name.split(" ")[0]} keeps their copy and stays under People.`,
+        action: "Delete chat"
+      });
+      if (!ok) return;
+      hideConversation(id, conversation.last_message_at);
+      onDeleted(id);
+      renderChats();
+      toast("Chat deleted.");
+    });
+  };
+  list.addEventListener("pointerdown", event => {
+    held = false;
+    cancel();
+    const row = event.target.closest(".row[data-id]");
+    if (!row || event.button > 0) return;
+    start = [event.clientX, event.clientY];
+    timer = setTimeout(() => menu(row), 500);
+  });
+  list.addEventListener("pointermove", event => { if (timer && Math.hypot(event.clientX - start[0], event.clientY - start[1]) > 10) cancel(); });
+  ["pointerup", "pointercancel", "pointerleave"].forEach(type => list.addEventListener(type, cancel));
+  list.addEventListener("contextmenu", event => {
+    const row = event.target.closest(".row[data-id]");
+    if (!row) return;
+    event.preventDefault();
+    cancel();
+    menu(row);
+  });
+  // Letting go after a hold must not also open the chat.
+  list.addEventListener("click", event => { if (held) { held = false; event.stopPropagation(); event.preventDefault(); } }, true);
+}
 
 export async function refreshConversations() {
   const userId = state.user?.id;

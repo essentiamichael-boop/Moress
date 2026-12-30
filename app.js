@@ -14,7 +14,7 @@ import { resetState, state } from "./src/state.js";
 import { $, $$, html, icon, LOGO, toast } from "./src/ui/dom.js";
 import { animate, EASE_SPRING, stagger } from "./src/ui/motion.js";
 import { resetPasswordSheet, welcome } from "./src/screens/auth.js";
-import { chatsView, refreshConversations, refreshTicks, renderChats } from "./src/screens/chats.js";
+import { chatsView, refreshConversations, refreshTicks, renderChats, wireChatHold } from "./src/screens/chats.js";
 import { closeChannel, emptyThread, leaveThread, openThread, syncThread, threadAction } from "./src/screens/thread.js";
 import { peopleAction, peopleView, refreshPeople, wirePeople } from "./src/screens/people.js";
 import { enablePush, flipTheme, renderAccount, settingsView, signOut, wireSettings } from "./src/screens/settings.js";
@@ -97,6 +97,7 @@ function buildShell() {
   </div>`));
   $("#chat-search").addEventListener("input", e => { state.search = e.target.value; renderChats(); });
   wirePeople();
+  wireChatHold(id => { if (state.openId === id) closeChat(); });
   wireSettings();
   wireSwipeBack();
   renderChats();

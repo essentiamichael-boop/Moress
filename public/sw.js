@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "moress-app-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}7`;
+const CACHE_NAME = `${CACHE_PREFIX}8`;
 const APP_SCOPE_URL = new URL(self.registration.scope);
 const APP_SHELL_URL = new URL("./", APP_SCOPE_URL);
 const STATIC_ASSET_PATTERN = /\.(?:css|js|png|svg|webmanifest|ico)$/i;
@@ -130,8 +130,8 @@ self.addEventListener("push", event => {
     const onScreen = !isSafari && windows.some(w => w.visibilityState === "visible" && w.focused);
     let choice = {};
     try { choice = await (await (await caches.open("moress-alerts")).match(new URL("alert-choice", APP_SCOPE_URL))).json(); } catch { /* not set */ }
-    // With "Phone sound", a short system notice provides the same sound as when Moress is closed.
-    if (onScreen && (!choice.phone || choice.open === data.conversationId)) return delivered;
+    // A short system notice gives the same sound on screen as when Moress is closed.
+    if (onScreen && choice.open === data.conversationId) return delivered;
 
     const tag = data.conversationId || "moress";
     const earlier = await self.registration.getNotifications({ tag });

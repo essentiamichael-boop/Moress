@@ -10,7 +10,7 @@ import { clearChat, hideConversation, isMessageVisible } from "../prefs.js";
 import { errorText, state } from "../state.js";
 import { $, $$, avatar, confirmSheet, dayLabel, esc, html, icon, LOGO, sheet, shortTime, toast } from "../ui/dom.js";
 import { animate, EASE_SPRING, flyFrom } from "../ui/motion.js";
-import { HEART, heartbeat, paintExtras, specialBubble, stopUs, usAction, watchUs, wireHeart, wireMessageMenu, reloadUs } from "../us/us.js";
+import { heartbeat, heartWords, paintExtras, specialBubble, stopUs, usAction, watchUs, wireHeart, wireMessageMenu, reloadUs } from "../us/us.js";
 import { refreshBonds, refreshConversations, renderChats } from "./chats.js";
 
 let filter = "";
@@ -91,7 +91,8 @@ export function openThread(conversationId) {
   });
   renderChats();
   void load(conversationId);
-  if (conversation.unread_count && conversation.last_message_body === HEART) heartbeat();
+  const waiting = conversation.unread_count && heartWords(conversation.last_message_body);
+  if (waiting) heartbeat(waiting);
   void clearNotifications(conversationId);
   void syncAlert(conversationId);
   stopReceipts = watchReceipts(conversationId, state.user.id, row => {
@@ -216,7 +217,8 @@ async function receive(message, conversationId) {
   renderMessages({ animateNew: true });
   if (message.sender_id !== state.user.id && document.visibilityState === "visible") {
     playSound();
-    if (message.body === HEART) heartbeat();
+    const words = heartWords(message.body);
+    if (words) heartbeat(words);
   }
   if (/^(💌|💞)/u.test(message.body)) void reloadUs();
   if (stick) toBottom(true);

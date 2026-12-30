@@ -4,7 +4,9 @@ import { getSupabaseClient } from "../lib/supabase.js";
 import { $, $$, confirmSheet, dayLabel, esc, html, icon, sheet, shortTime, toast } from "../ui/dom.js";
 import { animate, EASE_SPRING } from "../ui/motion.js";
 
-export const HEART = "💜 Thinking of you";
+// What the heart button can say. Each is sent as an ordinary message.
+const HEARTS = [["💜", "Thinking of you"], ["❤️", "I love you"], ["🥰", "I cherish you"], ["🤗", "I miss you"]];
+export const heartWords = body => HEARTS.find(([emoji, words]) => body === `${emoji} ${words}`)?.[1] || "";
 const INVITE = "💞 I’d like to start Us mode with you";
 
 const empty = () => ({ id: "", bond: null, letters: [], items: [], ready: false });
@@ -118,8 +120,9 @@ export function paintExtras() {
 
 // ---------- special messages ----------
 export function specialBubble(message) {
-  if (message.body === HEART) {
-    return { kind: "heart", markup: `<span class="heart-note"><i aria-hidden="true">${icon("heart", 44)}</i><span>Thinking of you</span></span>`, key: "heart" };
+  const words = heartWords(message.body);
+  if (words) {
+    return { kind: "heart", markup: `<span class="heart-note"><i aria-hidden="true">${icon("heart", 44)}</i><span>${words}</span></span>`, key: "heart" };
   }
   if (message.body === INVITE) return null;
   const letter = us.letters.find(l => l.message_id === message.message_id);
@@ -166,35 +169,57 @@ async function openLetter(id) {
 }
 
 // ---------- heartbeat ----------
-export function heartbeat() {
-  const burst = html(`<div class="heartbeat" aria-hidden="true">${icon("heart", 150)}${"<i></i>".repeat(10)}</div>`);
+export function heartbeat(words = "") {
+  const burst = html(`<div class="heartbeat" aria-hidden="true">${icon("heart", 150)}${words ? `<b>${words}</b>` : ""}${"<i></i>".repeat(10)}</div>`);
   $$("i", burst).forEach((dot, n) => dot.style.setProperty("--angle", `${n * 36}deg`));
   document.body.append(burst);
   navigator.vibrate?.([80, 100, 160, 500, 80, 100, 160]);
   setTimeout(() => burst.remove(), 2300);
 }
 
-// Press and hold the heart to send it.
+// The choices that open above the heart button.
+let lastHeart = 0;
+function heartMenu(button, send) {
+  if (document.querySelector("dialog[open]")) return;
+  const menu = html(`<dialog class="heart-menu" aria-label="Send a heartbeat">${HEARTS.map(([emoji, words], n) =>
+    `<button type="button" data-heart="${n}" style="--n:${HEARTS.length - 1 - n}"><i aria-hidden="true">${emoji}</i>${words}</button>`).join("")}</dialog>`);
+  document.body.append(menu);
+  menu.showModal();
+  const at = button.getBoundingClientRect();
+  menu.style.left = `${at.left}px`;
+  menu.style.bottom = `${innerHeight - at.top + 12}px`;
+  const opened = Date.now();
+  const shut = () => { menu.close(); menu.remove(); };
+  menu.addEventListener("cancel", event => { event.preventDefault(); shut(); });
+  menu.addEventListener("click", event => {
+    const pick = event.target.closest("[data-heart]");
+    // Lifting the finger that opened it must not choose or close anything.
+    if (Date.now() - opened < 250) return;
+    if (!pick) return shut();
+    shut();
+    if (Date.now() - lastHeart < 3000) return toast("Give that one a moment to land.");
+    lastHeart = Date.now();
+    const [emoji, words] = HEARTS[Number(pick.dataset.heart)];
+    heartbeat(words);
+    send(`${emoji} ${words}`);
+  });
+}
+
+// Press and hold the heart to choose what to send.
 export function wireHeart(button, send) {
-  let timer = null, last = 0;
+  let timer = null;
   const cancel = () => { clearTimeout(timer); timer = null; button.classList.remove("holding"); };
-  const fire = () => {
-    cancel();
-    if (Date.now() - last < 3000) return;
-    last = Date.now();
-    heartbeat();
-    send(HEART);
-  };
+  const open = () => { cancel(); navigator.vibrate?.(20); heartMenu(button, send); };
   button.addEventListener("pointerdown", event => {
     event.preventDefault();
     button.classList.add("holding");
-    timer = setTimeout(fire, 700);
+    timer = setTimeout(open, 450);
   });
   button.addEventListener("pointerup", () => { if (timer) toast("Press and hold to send your heartbeat."); cancel(); });
   button.addEventListener("pointerleave", cancel);
   button.addEventListener("pointercancel", cancel);
   button.addEventListener("contextmenu", event => event.preventDefault());
-  button.addEventListener("keydown", event => { if (event.key === "Enter" && !event.repeat) { event.preventDefault(); fire(); } });
+  button.addEventListener("keydown", event => { if (event.key === "Enter" && !event.repeat) { event.preventDefault(); open(); } });
 }
 
 // ---------- hold a message to keep it or make it a promise ----------
@@ -208,7 +233,7 @@ export function wireMessageMenu(box, find) {
   const cancel = () => { clearTimeout(timer); timer = null; };
   const menu = node => {
     const message = find(node.dataset.key);
-    if (!message || message.status || message.body === HEART) return;
+    if (!message || message.status || heartWords(message.body)) return;
     const text = message.body.slice(0, 300);
     navigator.vibrate?.(15);
     const s = sheet(`<h2>Message</h2><p class="soft quote">${esc(text)}</p>
