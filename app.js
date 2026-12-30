@@ -5,6 +5,7 @@ import { registerServiceWorker } from "./src/lib/pwa.js";
 import { isInstalled, isIOS, pushOn, pushSupported, subscribe, unsubscribe } from "./src/lib/push.js";
 import { loadAvatars, resetMedia } from "./src/media/store.js";
 import { setupBack, syncBack } from "./src/ui/back.js";
+import { createDock, dockMarkup } from "./src/ui/dock.js";
 import { markDelivered, startPresence, stopPresence } from "./src/lib/status.js";
 import { playSound, syncAlert } from "./src/media/sounds.js";
 import { dismissBanner, showBanner } from "./src/ui/banner.js";
@@ -20,6 +21,7 @@ import { enablePush, flipTheme, renderAccount, settingsView, signOut, wireSettin
 
 const root = $("#app");
 const TABS = [["chats", "Chats", "chat"], ["people", "People", "people"], ["settings", "Settings", "settings"]];
+let dock = null;
 const phone = () => matchMedia("(max-width: 799px)").matches;
 
 // A gentle, one-time offer to turn notifications on.
@@ -87,7 +89,7 @@ navigator.serviceWorker?.addEventListener("message", async event => {
 function buildShell() {
   root.replaceChildren(html(`<div class="shell">
     <nav class="nav" aria-label="Main"><img class="nav-logo" src="${LOGO}" alt="" width="40" height="40">
-      <div class="nav-items" style="--index:0"><i class="nav-glide" aria-hidden="true"></i>
+      <div class="nav-items">${dockMarkup()}
       ${TABS.map(([id, label, glyph]) => `<button data-action="tab" data-tab="${id}" ${id === "chats" ? 'aria-current="page"' : ""}>${icon(glyph)}<span>${label}</span><b class="badge" hidden></b></button>`).join("")}</div>
     </nav>
     <div class="views">${chatsView()}${peopleView()}${settingsView()}</div>
@@ -99,14 +101,14 @@ function buildShell() {
   wireSwipeBack();
   renderChats();
   renderAccount();
+  dock = createDock($(".nav-items"), TABS.length);
   stagger($$(".view-head, .search, .nav"), 50);
 }
 
 function setTab(tab) {
   state.tab = tab;
   const index = TABS.findIndex(([id]) => id === tab);
-  $(".nav-items").style.setProperty("--index", index);
-  animate($(".nav-glide"), [{ scale: "1 1" }, { scale: "1.22 .86", offset: .4 }, { scale: "1 1" }], { duration: 380 });
+  dock.move(index);
   $$(".nav [data-tab]").forEach(b => b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   $$(".view").forEach((view, i) => {
     view.style.setProperty("--offset", Math.sign(i - index));
