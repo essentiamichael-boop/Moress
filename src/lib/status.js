@@ -92,7 +92,7 @@ export function watchReceipts(conversationId, userId, apply) {
       .select("user_id, delivered_at, read_at").eq("conversation_id", conversationId);
     if (!error) (data || []).forEach(take);
   };
-  const channel = supabase.channel(`receipts:${conversationId}`)
+  const channel = supabase.channel(`receipts:${conversationId}:${Date.now()}`)
     .on("postgres_changes", { event: "*", schema: "public", table: "message_receipts", filter: `conversation_id=eq.${conversationId}` },
       payload => take(payload.new))
     .subscribe(status => { if (status === "SUBSCRIBED") void load().catch(() => {}); });

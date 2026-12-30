@@ -29,6 +29,7 @@ export async function refreshConversations() {
     state.listError = "";
     void loadAvatars(rows.map(c => c.other_user_id));
     void refreshTicks();
+    void refreshBonds();
   } catch (error) {
     if (state.user?.id !== userId) return;
     state.listError = errorText(error, "Couldn’t load your chats.");
@@ -66,6 +67,21 @@ export async function refreshTicks() {
     state.ticks = Object.fromEntries((data || []).map(t => [t.conversation_id, t]));
     paintTicks();
   } catch (error) { console.warn("Ticks unavailable", error); }
+}
+
+// A small heart marks the chats that have Us mode on.
+let bonds = new Set();
+const paintBonds = () => document.querySelectorAll(".chat-list .row[data-id]").forEach(row => row.classList.toggle("us", bonds.has(row.dataset.id)));
+export async function refreshBonds() {
+  const userId = state.user?.id;
+  if (!userId) return;
+  try {
+    const { data, error } = await getSupabaseClient().from("us_bonds").select("conversation_id, accepted_at");
+    if (error) throw error;
+    if (state.user?.id !== userId) return;
+    bonds = new Set((data || []).filter(b => b.accepted_at).map(b => b.conversation_id));
+    paintBonds();
+  } catch (error) { console.warn("Us mode unavailable", error); }
 }
 
 export function renderChats() {
@@ -117,6 +133,7 @@ export function renderChats() {
   });
   paintOnline();
   paintTicks();
+  paintBonds();
   if (first) stagger(list.children);
 
   empty.innerHTML = rows.length ? ""

@@ -10,7 +10,8 @@ import { clearChat, hideConversation, isMessageVisible } from "../prefs.js";
 import { errorText, state } from "../state.js";
 import { $, $$, avatar, confirmSheet, dayLabel, esc, html, icon, LOGO, sheet, shortTime, toast } from "../ui/dom.js";
 import { animate, EASE_SPRING, flyFrom } from "../ui/motion.js";
-import { refreshConversations, renderChats } from "./chats.js";
+import { HEART, heartbeat, paintExtras, specialBubble, stopUs, usAction, watchUs, wireHeart, wireMessageMenu, reloadUs } from "../us/us.js";
+import { refreshBonds, refreshConversations, renderChats } from "./chats.js";
 
 let filter = "";
 let nodes = new Map();
@@ -65,13 +66,16 @@ export function openThread(conversationId) {
     <header class="thread-head">
       <button class="icon-btn back" data-action="close-chat" aria-label="Back to chats">${icon("back")}</button>
       <button class="who" data-action="contact-info">${avatar(name, "small", conversation.other_user_id)}<span><strong>${esc(name)}</strong><small class="peer-status">&nbsp;</small></span></button>
+      <button class="icon-btn space-btn" data-action="space" aria-label="Shared space">${icon("heart")}</button>
       <button class="icon-btn" data-action="search-thread" aria-label="Search this chat">${icon("search")}</button>
       <button class="icon-btn" data-action="chat-menu" aria-label="Chat options">${icon("more")}</button>
     </header>
     <div class="thread-search" hidden><input type="search" placeholder="Search in this chat" aria-label="Search in this chat"><button class="icon-btn" data-action="search-thread" aria-label="Close search">${icon("close", 18)}</button></div>
     <p class="banner" role="status" hidden></p>
+    <div class="us-strip"></div>
     <div class="messages" role="log" aria-label="Messages with ${esc(name)}"></div>
     <button class="jump" data-action="jump" aria-label="Go to newest message">${icon("down", 20)}</button>
+    <button type="button" class="heart-fab" aria-label="Hold to send a heartbeat" hidden>${icon("heart", 24)}</button>
     <form class="composer" novalidate>
       <button type="button" class="icon-btn" data-action="emoji" aria-label="Add emoji">${icon("smile")}</button>
       <button type="button" class="icon-btn" data-action="attach" aria-label="Attach a photo or document">${icon("clip")}</button>
@@ -80,8 +84,14 @@ export function openThread(conversationId) {
     </form>`;
   wire();
   renderMessages();
+  watchUs(conversationId, () => {
+    if (state.openId !== conversationId) return;
+    renderMessages();
+    void refreshBonds();
+  });
   renderChats();
   void load(conversationId);
+  if (conversation.unread_count && conversation.last_message_body === HEART) heartbeat();
   void clearNotifications(conversationId);
   void syncAlert(conversationId);
   stopReceipts = watchReceipts(conversationId, state.user.id, row => {
@@ -108,6 +118,8 @@ export function closeChannel() {
   cancelRecording();
   stopAudio();
   void syncAlert();
+  stopUs();
+  $(".thread")?.classList.remove("us");
   stopReceipts?.();
   stopReceipts = null;
   stopPeer?.();
@@ -202,7 +214,11 @@ async function receive(message, conversationId) {
   const stick = nearBottom();
   merge(conversationId, [message]);
   renderMessages({ animateNew: true });
-  if (message.sender_id !== state.user.id && document.visibilityState === "visible") playSound();
+  if (message.sender_id !== state.user.id && document.visibilityState === "visible") {
+    playSound();
+    if (message.body === HEART) heartbeat();
+  }
+  if (/^(💌|💞)/u.test(message.body)) void reloadUs();
   if (stick) toBottom(true);
   loadAttachments(state.messages[conversationId]).then(changed => {
     if (!changed || state.openId !== conversationId) return;
@@ -216,14 +232,15 @@ async function receive(message, conversationId) {
   } catch (error) { banner(errorText(error)); }
 }
 
-const signature = m => `${m.status || ""}|${m.body}|${m.attachment ? 1 : 0}`;
+const signature = m => `${m.status || ""}|${m.body}|${m.attachment ? 1 : 0}|${specialBubble(m)?.key || ""}`;
 
 function bubble(m) {
   const mine = m.sender_id === state.user.id;
   const mark = !mine ? "" : m.status === "sending" ? `<span class="mark" aria-label="Sending">${icon("clock", 12)}</span>`
     : m.status === "failed" ? "" : `<span class="mark tick" role="img"><i></i><i></i></span>`;
+  const special = m.attachment ? null : specialBubble(m);
   const node = html(`<div class="msg ${mine ? "mine" : "theirs"}" data-key="${esc(keyOf(m))}">
-    <div class="bubble ${m.attachment ? `has-${m.attachment.kind}` : ""}">${m.attachment ? attachmentMarkup(m.attachment) : `<span class="text">${esc(m.body)}</span>`}<span class="meta"><time>${esc(shortTime(m.created_at, false))}</time>${mark}</span></div>
+    <div class="bubble ${m.attachment ? `has-${m.attachment.kind}` : special ? `has-${special.kind}` : ""}">${m.attachment ? attachmentMarkup(m.attachment) : special ? special.markup : `<span class="text">${esc(m.body)}</span>`}<span class="meta"><time>${esc(shortTime(m.created_at, false))}</time>${mark}</span></div>
     ${m.status === "failed" ? `<button class="retry" data-action="retry" data-id="${esc(keyOf(m))}">Not sent. Tap to try again</button>` : ""}
   </div>`);
   node.dataset.signature = signature(m);
@@ -335,6 +352,8 @@ function resize(input) {
 }
 
 function wire() {
+  wireHeart($(".heart-fab"), body => post(state.openId, body));
+  wireMessageMenu(area(), key => state.messages[state.openId]?.find(m => keyOf(m) === key));
   const form = $(".composer");
   const input = $("textarea", form);
   input.value = state.drafts[state.openId] || "";
@@ -352,6 +371,7 @@ function wire() {
 
 export async function threadAction(action, button, closeChat) {
   const id = state.openId;
+  if (["space", "letter", "us-accept", "us-decline"].includes(action)) return usAction(action, button);
   const conversation = current();
   if (action === "jump") toBottom(true);
   if (action === "attach") attachSheet(sendMedia(id));
