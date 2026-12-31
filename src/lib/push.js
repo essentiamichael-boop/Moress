@@ -14,8 +14,44 @@ async function registration() {
   return Promise.race([ready, new Promise((_, reject) => setTimeout(() => reject(new Error("Notifications aren’t ready yet. Reload and try again.")), 8000))]);
 }
 
+let failed = false;
+
+// Why this phone won't be notified, or "" when all is well.
+export function pushProblem() {
+  if (isIOS() && !isInstalled()) return "install";
+  if (!pushSupported()) return "unsupported";
+  if (Notification.permission === "denied") return "blocked";
+  if (!pushOn()) return "off";
+  return failed ? "retry" : "";
+}
+
 // Saves this device's address so the server can reach it.
 export async function subscribe() {
+  try {
+    await register();
+    failed = false;
+  } catch (error) {
+    failed = true;
+    throw error;
+  }
+}
+
+// Asks the server to send a notification to this phone, ten seconds from now.
+export async function sendTest() {
+  await subscribe();
+  const worker = await registration();
+  const subscription = await worker.pushManager.getSubscription();
+  const { data } = await getSupabaseClient().auth.getSession();
+  const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/notify`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${data.session?.access_token}` },
+    body: JSON.stringify({ test: subscription.endpoint })
+  });
+  if (response.status === 429) throw new Error("Wait a few seconds, then try again.");
+  if (!response.ok) throw new Error("The test couldn’t be sent. Try again.");
+}
+
+async function register() {
   const supabase = getSupabaseClient();
   const worker = await registration();
   let subscription = await worker.pushManager.getSubscription();

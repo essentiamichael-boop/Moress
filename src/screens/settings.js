@@ -1,5 +1,5 @@
 import { getSupabaseClient } from "../lib/supabase.js";
-import { isInstalled, isIOS, pushOn, pushSupported, subscribe, unsubscribe } from "../lib/push.js";
+import { isInstalled, isIOS, pushOn, pushSupported, sendTest, subscribe, unsubscribe } from "../lib/push.js";
 import { photoSheet } from "../media/photo.js";
 import { loadAvatars } from "../media/store.js";
 import { chosenSound, playSound, saveSound, SOUNDS, syncAlert } from "../media/sounds.js";
@@ -31,6 +31,7 @@ export const settingsView = () => `<section class="view" data-view="settings" ar
       <label class="switch"><span>Message notifications</span><input type="checkbox" role="switch" id="push"><i></i></label>
       <label class="switch"><span>Show message text</span><input type="checkbox" role="switch" id="preview"><i></i></label>
       <p class="hint" id="push-note"></p>
+      <button type="button" class="btn ghost" id="test-push" hidden>Send test notification</button>
       <p class="label">Sound</p>
       <div class="sounds" role="group" aria-label="Notification sound">${Object.entries(SOUNDS).map(([key, s]) => `<button type="button" data-sound="${key}" aria-pressed="${chosenSound() === key}">${s.label}</button>`).join("")}</div>
       <p class="hint" id="sound-note"></p>
@@ -60,6 +61,7 @@ export function renderPush() {
   box.checked = pushOn();
   box.disabled = !pushSupported() || needsInstall;
   $("#preview").checked = prefs.preview !== false;
+  $("#test-push").hidden = !pushOn();
   $("#push-note").textContent = needsInstall ? "On iPhone, first tap Share, then Add to Home Screen, and open Moress from that icon."
     : !pushSupported() ? "This browser doesn’t support notifications."
     : Notification.permission === "denied" ? "Notifications are blocked. Allow them for this site in your browser or phone settings."
@@ -72,6 +74,7 @@ export async function enablePush() {
     const permission = await Notification.requestPermission();
     if (permission !== "granted") return toast("Notifications weren’t allowed.");
     setPref("push", true);
+    setPref("pushOff", false);
     await subscribe();
     toast("Notifications are on.");
   } catch (error) {
@@ -158,8 +161,18 @@ export function wireSettings() {
   $("#push").addEventListener("change", async e => {
     if (e.target.checked) return enablePush();
     setPref("push", false);
+    setPref("pushOff", true);
     await unsubscribe().catch(() => toast("Couldn’t turn notifications off. Try again."));
     renderPush();
+  });
+  $("#test-push").addEventListener("click", async event => {
+    const test = event.currentTarget;
+    test.disabled = true;
+    try {
+      await sendTest();
+      toast("Close Moress now. The test arrives in 10 seconds.");
+    } catch (error) { toast(errorText(error, "The test couldn’t be sent.")); }
+    setTimeout(() => { test.disabled = false; }, 15000);
   });
   $("#preview").addEventListener("change", e => {
     setPref("preview", e.target.checked);

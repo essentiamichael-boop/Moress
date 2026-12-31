@@ -2,7 +2,7 @@
 // All server calls go through the same Supabase functions as before.
 import { getSupabaseClient } from "./src/lib/supabase.js";
 import { registerServiceWorker } from "./src/lib/pwa.js";
-import { isInstalled, isIOS, pushOn, pushSupported, subscribe, unsubscribe } from "./src/lib/push.js";
+import { isInstalled, isIOS, pushOn, pushProblem, pushSupported, subscribe, unsubscribe } from "./src/lib/push.js";
 import { loadAvatars, resetMedia } from "./src/media/store.js";
 import { setupBack, syncBack } from "./src/ui/back.js";
 import { createDock, dockMarkup } from "./src/ui/dock.js";
@@ -17,22 +17,33 @@ import { resetPasswordSheet, welcome } from "./src/screens/auth.js";
 import { chatsView, refreshConversations, refreshTicks, renderChats, wireChatHold } from "./src/screens/chats.js";
 import { closeChannel, emptyThread, leaveThread, openThread, syncThread, threadAction } from "./src/screens/thread.js";
 import { peopleAction, peopleView, refreshPeople, wirePeople } from "./src/screens/people.js";
-import { enablePush, flipTheme, renderAccount, settingsView, signOut, wireSettings } from "./src/screens/settings.js";
+import { enablePush, flipTheme, renderAccount, renderPush, settingsView, signOut, wireSettings } from "./src/screens/settings.js";
 
 const root = $("#app");
 const TABS = [["chats", "Chats", "chat"], ["people", "People", "people"], ["settings", "Settings", "settings"]];
 let dock = null;
 const phone = () => matchMedia("(max-width: 799px)").matches;
 
-// A gentle, one-time offer to turn notifications on.
+// Comes back until notifications are on. "Not now" rests it for three days.
+const PUSH_CARDS = {
+  off: ["Don’t miss a message", "Turn on notifications", "Turn on"],
+  retry: ["Notifications need another try", "This phone didn’t finish registering.", "Try again"],
+  blocked: ["Notifications are blocked", "Allow them for Moress in your phone or browser settings, then come back."],
+  install: ["Get messages when Moress is closed", "Tap Share, then Add to Home Screen, and open Moress from that icon."],
+  unsupported: ["This browser can’t notify you", "Open Moress in Chrome on Android, or Safari on iPhone."]
+};
 function renderPushCard() {
   const card = $(".push-card");
   if (!card) return;
-  const show = !prefs.pushAsked && pushSupported() && Notification.permission === "default" && !(isIOS() && !isInstalled());
-  card.hidden = !show;
-  card.innerHTML = show ? `<span class="push-icon">${icon("bell")}</span><span class="row-copy"><strong>Don’t miss a message</strong><small>Turn on notifications</small></span>
-    <button class="btn ghost small" data-action="push-later">Not now</button><button class="btn primary small" data-action="push-on">Turn on</button>` : "";
+  const found = !prefs.pushOff && !(Date.now() < prefs.pushSnooze) && PUSH_CARDS[pushProblem()];
+  card.hidden = !found;
+  if (!found) return void (card.innerHTML = "");
+  const [title, body, action] = found;
+  card.innerHTML = `<span class="push-icon">${icon("bell")}</span><span class="row-copy"><strong>${title}</strong><small>${body}</small></span>
+    <button class="btn ghost small" data-action="push-later">Not now</button>${action ? `<button class="btn primary small" data-action="push-on">${action}</button>` : ""}`;
 }
+// Someone may have just changed their phone's settings.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.user) { renderPushCard(); renderPush(); } });
 
 // Messages for chats that aren't open drop in as a banner and update the list.
 let inbox = null, inboxTicks = null;
@@ -110,6 +121,7 @@ function setTab(tab) {
   state.tab = tab;
   const index = TABS.findIndex(([id]) => id === tab);
   dock.move(index);
+  if (state.user) renderPushCard();
   $$(".nav [data-tab]").forEach(b => b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   $$(".view").forEach((view, i) => {
     view.style.setProperty("--offset", Math.sign(i - index));
@@ -194,8 +206,8 @@ document.addEventListener("click", event => {
   else if (action === "open-chat") openChat(button.dataset.id);
   else if (action === "close-chat") closeChat();
   else if (action === "retry-list") void refreshConversations();
-  else if (action === "push-on") void enablePush().then(() => { setPref("pushAsked", true); renderPushCard(); });
-  else if (action === "push-later") { setPref("pushAsked", true); renderPushCard(); }
+  else if (action === "push-on") void enablePush().then(renderPushCard);
+  else if (action === "push-later") { setPref("pushSnooze", Date.now() + 3 * 86400000); renderPushCard(); }
   else if (action === "flip-theme") flipTheme(button);
   else if (action === "sign-out") void signOut();
   else if (["respond", "send-request", "remove-phone", "message-person"].includes(action)) void peopleAction(action, button, id => { setTab("chats"); openChat(id); });
@@ -235,7 +247,7 @@ async function enter(user) {
   markDelivered();
   startPresence();
   void syncAlert();
-  if (pushOn()) subscribe().catch(error => console.warn("Notifications not refreshed", error));
+  if (pushOn()) subscribe().catch(error => { console.warn("Notifications not refreshed", error); renderPushCard(); });
 }
 
 function leave() {

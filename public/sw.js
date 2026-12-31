@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "moress-app-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}10`;
+const CACHE_NAME = `${CACHE_PREFIX}11`;
 const APP_SCOPE_URL = new URL(self.registration.scope);
 const APP_SHELL_URL = new URL("./", APP_SCOPE_URL);
 const STATIC_ASSET_PATTERN = /\.(?:css|js|png|svg|webmanifest|ico)$/i;
@@ -123,6 +123,12 @@ self.addEventListener("push", event => {
   event.waitUntil((async () => {
     let data = {};
     try { data = event.data.json(); } catch { /* show a plain notice */ }
+    // A test is always shown, so the person can see that it reached the phone.
+    if (data.test) return self.registration.showNotification(data.title, {
+      body: data.body, tag: "moress-test", renotify: true, vibrate: [70, 50, 70],
+      icon: new URL("brand/moress-icon-192.png", APP_SCOPE_URL).href,
+      badge: new URL("brand/moress-badge.png", APP_SCOPE_URL).href, data: {}
+    });
     // Tell the sender it arrived. This runs beside showing it, so nothing waits.
     const delivered = act(data, "delivered").catch(() => {});
     const windows = await openWindows();

@@ -60,10 +60,31 @@ async function iconFor(path: string | null) {
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "content-type",
+  "Access-Control-Allow-Headers": "content-type, authorization",
   "Access-Control-Max-Age": "86400",
 };
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: cors });
+
+// "Send test notification": only to a device the signed-in person registered themselves.
+const lastTest = new Map<string, number>();
+async function sendTest(req: Request, endpoint: string, keys: Config) {
+  const jwt = (req.headers.get("authorization") || "").replace(/^Bearer /i, "");
+  const { data: who } = await db.auth.getUser(jwt);
+  if (!who?.user) return reply({ error: "Sign in again" }, 401);
+  const { data: device, error } = await db.rpc("push_test_target", { p_user: who.user.id, p_endpoint: endpoint }).maybeSingle();
+  if (error) throw error;
+  if (!device) return reply({ error: "This phone isn't registered" }, 404);
+  if (Date.now() - (lastTest.get(who.user.id) || 0) < 15000) return reply({ error: "Wait a moment" }, 429);
+  lastTest.set(who.user.id, Date.now());
+  const { p256dh, auth } = device as { p256dh: string; auth: string };
+  // The pause gives the person time to close the app first.
+  EdgeRuntime.waitUntil(new Promise((done) => setTimeout(done, 10000)).then(() =>
+    webpush.sendNotification({ endpoint, keys: { p256dh, auth } },
+      JSON.stringify({ test: true, title: "Moress", body: "Notifications are working on this phone." }),
+      { vapidDetails: { subject: "https://essentiamichael-boop.github.io/Moress/", publicKey: keys.public_key, privateKey: keys.private_key }, TTL: 600, urgency: "high" })
+  ).catch((failure: any) => console.warn("test push failed", failure?.statusCode, failure?.body)));
+  return reply({ ok: true });
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
@@ -73,6 +94,8 @@ Deno.serve(async (req) => {
     if (req.method !== "POST") return reply({ error: "Method not allowed" }, 405);
     const keys = await config();
     const input = await req.json();
+
+    if (typeof input.test === "string") return await sendTest(req, input.test, keys);
 
     if (input.token) {
       const claims = await verify(keys.hook_secret, input.token);
